@@ -55,6 +55,7 @@ import type {
   KsGraphicStatus,
   ValorantDisplayStatus,
 } from "../types";
+import { FivemKeybindsPanel } from "./FivemKeybindsPanel";
 import { ReShadePanel } from "./ReShadePanel";
 import { SpotlightCard } from "./SpotlightCard";
 
@@ -1176,6 +1177,9 @@ export function GamesTab({
               onNotify={onNotify}
             />
           )}
+
+          {/* FiveM + GTA V Keybinds (Voice & Aircraft Controls) */}
+          {isFivemTab && <FivemKeybindsPanel onNotify={onNotify} />}
 
           {/* Native VALORANT NVIDIA 1568x1080 + 1024x1024 + Full-Screen Scaling Configurator */}
           {isValorantTab && (

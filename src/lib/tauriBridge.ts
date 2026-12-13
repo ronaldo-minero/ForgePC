@@ -9,9 +9,11 @@ import type {
   DnsBenchResult,
   FivemCacheStatus,
   FivemGraphicsStatus,
+  FivemKeybindsStatus,
   FivemPluginStatus,
   GameModAction,
   HardwareInfo,
+  KeybindEntry,
   KsGraphicStatus,
   LivePerfSnapshot,
   MouseBatteryInfo,
@@ -815,6 +817,40 @@ export async function saveReshadeConfig(
     config,
     fivemOverride: fivemOverride ?? null,
   });
+}
+
+export async function getFivemKeybindsStatus(): Promise<FivemKeybindsStatus> {
+  if (!isTauriEnv()) {
+    return {
+      fivemUserXmlPath: "C:\\Users\\ronal\\Saved Games\\CitizenFX\\GTA5\\control\\user.xml",
+      fivemUserXmlExists: true,
+      fivemCfgPath: "C:\\Users\\ronal\\AppData\\Roaming\\CitizenFX\\fivem.cfg",
+      fivemCfgExists: true,
+      gtaProfileXmlPaths: [],
+      backupAvailable: false,
+      entries: [],
+    };
+  }
+  return invoke<FivemKeybindsStatus>("get_fivem_keybinds_status");
+}
+
+export async function getRonaldoKeybindsPreset(): Promise<KeybindEntry[]> {
+  if (!isTauriEnv()) return [];
+  return invoke<KeybindEntry[]>("get_ronaldo_keybinds_preset");
+}
+
+export async function saveFivemKeybinds(entries: KeybindEntry[]): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: "[Preview] Teclas do FiveM/GTA V salvas." };
+  }
+  return invoke<TaskResult>("save_fivem_keybinds", { entries });
+}
+
+export async function restoreFivemKeybindsBackup(): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: "[Preview] Backup original restaurado." };
+  }
+  return invoke<TaskResult>("restore_fivem_keybinds_backup");
 }
 
 export async function subscribeTaskLogs(

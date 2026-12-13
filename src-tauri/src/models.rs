@@ -420,3 +420,27 @@ pub struct ReShadeConfig {
     pub screenshot_path: String,
     pub preset_path: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeybindEntry {
+    pub id: String,
+    pub category: String, // "voice" | "aircraft"
+    pub label: String,
+    pub target: String,   // "user_xml" | "fivem_cfg"
+    pub input_id: String, // e.g. "INPUT_PUSH_TO_TALK" or "cycleproximity"
+    pub source: String,   // "IOMS_KEYBOARD" | "IOMS_MOUSE_BUTTON"
+    pub key: String,      // e.g. "KEY_LSHIFT" | "MOUSE_EXTRABTN2"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FivemKeybindsStatus {
+    pub fivem_user_xml_path: String,
+    pub fivem_user_xml_exists: bool,
+    pub fivem_cfg_path: String,
+    pub fivem_cfg_exists: bool,
+    pub gta_profile_xml_paths: Vec<String>,
+    pub backup_available: bool,
+    pub entries: Vec<KeybindEntry>,
+}

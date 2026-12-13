@@ -359,6 +359,26 @@ export interface ReShadeConfig {
   presetPath: string;
 }
 
+export interface KeybindEntry {
+  id: string;
+  category: "voice" | "aircraft" | string;
+  label: string;
+  target: "user_xml" | "fivem_cfg" | string;
+  inputId: string;
+  source: "IOMS_KEYBOARD" | "IOMS_MOUSE_BUTTON" | string;
+  key: string;
+}
+
+export interface FivemKeybindsStatus {
+  fivemUserXmlPath: string;
+  fivemUserXmlExists: boolean;
+  fivemCfgPath: string;
+  fivemCfgExists: boolean;
+  gtaProfileXmlPaths: string[];
+  backupAvailable: boolean;
+  entries: KeybindEntry[];
+}
+
 export interface TweakDefinition {
   id: string;
   name: string;

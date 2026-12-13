@@ -1,6 +1,7 @@
 mod device_watcher;
 mod display_nvidia;
 mod dns_bench;
+mod fivem_keybinds;
 mod fivem_mods;
 mod fivem_reshade;
 mod hardware;
@@ -15,10 +16,10 @@ mod system_ops;
 
 use models::{
     ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, FivemCacheStatus, FivemGraphicsStatus,
-    FivemPluginStatus, GameModAction, HardwareInfo, KsGraphicStatus, LivePerfSnapshot,
-    MouseBatteryInfo, PeripheralBatteries, PortablePaths, RamCleanResult, ReShadeConfig,
-    ReShadeStatus, SelfUpdateInfo, StartupItem, TaskResult, UserProfile, ValorantDisplayStatus,
-    WingetUpgradeItem,
+    FivemKeybindsStatus, FivemPluginStatus, GameModAction, HardwareInfo, KeybindEntry,
+    KsGraphicStatus, LivePerfSnapshot, MouseBatteryInfo, PeripheralBatteries, PortablePaths,
+    RamCleanResult, ReShadeConfig, ReShadeStatus, SelfUpdateInfo, StartupItem, TaskResult,
+    UserProfile, ValorantDisplayStatus, WingetUpgradeItem,
 };
 use std::fs;
 use tauri::AppHandle;
@@ -648,6 +649,26 @@ fn save_reshade_config(
     fivem_reshade::save_reshade_config(&app, &config, fivem_override.as_deref())
 }
 
+#[tauri::command]
+fn get_fivem_keybinds_status() -> FivemKeybindsStatus {
+    fivem_keybinds::get_fivem_keybinds_status()
+}
+
+#[tauri::command]
+fn get_ronaldo_keybinds_preset() -> Vec<KeybindEntry> {
+    fivem_keybinds::default_ronaldo_entries()
+}
+
+#[tauri::command]
+fn save_fivem_keybinds(app: AppHandle, entries: Vec<KeybindEntry>) -> TaskResult {
+    fivem_keybinds::save_fivem_keybinds(&app, &entries)
+}
+
+#[tauri::command]
+fn restore_fivem_keybinds_backup(app: AppHandle) -> TaskResult {
+    fivem_keybinds::restore_fivem_keybinds_backup(&app)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -720,7 +741,11 @@ pub fn run() {
             get_reshade_status,
             install_reshade,
             remove_reshade,
-            save_reshade_config
+            save_reshade_config,
+            get_fivem_keybinds_status,
+            get_ronaldo_keybinds_preset,
+            save_fivem_keybinds,
+            restore_fivem_keybinds_backup
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao iniciar ForgePC");
