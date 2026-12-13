@@ -312,6 +312,10 @@ export async function getValorantDisplayStatus(): Promise<ValorantDisplayStatus>
       currentHz: 180,
       has1568Mode: true,
       mode1568Hz: 180,
+      has1024Mode: true,
+      mode1024Hz: 180,
+      has1100Mode: true,
+      mode1100Hz: 180,
       isFullscreenScaling: true,
       nvidiaDriverReady: true,
     };
@@ -321,9 +325,20 @@ export async function getValorantDisplayStatus(): Promise<ValorantDisplayStatus>
 
 export async function setupNvidia1568AndFullscreen(): Promise<TaskResult> {
   if (!isTauriEnv()) {
-    return { ok: true, message: "[Preview] 1568x1080 + Tela Inteira configurado." };
+    return { ok: true, message: "[Preview] 1568x1080 + 1024x1024 + Tela Inteira configurado." };
   }
   return invoke<TaskResult>("setup_nvidia_1568_and_fullscreen");
+}
+
+export async function setupNvidiaCustomResolution(
+  width: number,
+  height: number,
+  label: string
+): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: `[Preview] ${width}x${height} + Tela Inteira configurado.` };
+  }
+  return invoke<TaskResult>("setup_nvidia_custom_resolution", { width, height, label });
 }
 
 export async function switchPrimaryResolution(

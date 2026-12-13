@@ -45,6 +45,7 @@ import {
   removeKsIksm,
   restoreOriginalSound,
   setupNvidia1568AndFullscreen,
+  setupNvidiaCustomResolution,
   switchPrimaryResolution,
 } from "../lib/tauriBridge";
 import type {
@@ -275,8 +276,11 @@ export function GamesTab({
   }, []);
 
   useEffect(() => {
-    if (isFivemTab) refreshFivemStatus();
-  }, [isFivemTab, refreshFivemStatus]);
+    if (isFivemTab) {
+      refreshFivemStatus();
+      refreshValorantDisplay();
+    }
+  }, [isFivemTab, refreshFivemStatus, refreshValorantDisplay]);
 
   useEffect(() => {
     if (isValorantTab) refreshValorantDisplay();
@@ -304,10 +308,22 @@ export function GamesTab({
     }
   };
 
-  const handleSwitchResolution = async (w: number, h: number) => {
+  const handleSetupCustomNvidia = async (width: number, height: number, label: string) => {
     setApplyingValDisplay(true);
     try {
-      const res = await switchPrimaryResolution(w, h, valDisplay?.mode1568Hz ?? 180);
+      const res = await setupNvidiaCustomResolution(width, height, label);
+      onNotify?.(res.ok ? "success" : "error", res.message);
+      await refreshValorantDisplay();
+    } finally {
+      setApplyingValDisplay(false);
+    }
+  };
+
+  const handleSwitchResolution = async (w: number, h: number, preferredHz?: number) => {
+    setApplyingValDisplay(true);
+    try {
+      const targetHz = preferredHz ?? valDisplay?.currentHz ?? 180;
+      const res = await switchPrimaryResolution(w, h, targetHz);
       onNotify?.(res.ok ? "success" : "error", res.message);
       await refreshValorantDisplay();
     } finally {
@@ -735,6 +751,125 @@ export function GamesTab({
             </SpotlightCard>
           )}
 
+          {/* Native FiveM NVIDIA 1100x1080 + Full-Screen Scaling Configurator */}
+          {isFivemTab && (
+            <SpotlightCard className="rounded-xl p-4 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-3.5">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Monitor className="w-4 h-4 text-white" />
+                    <h3 className="text-[14px] font-semibold tracking-[-0.015em] text-white">
+                      Resolução Personalizada NVIDIA - 1100 x 1080 (FiveM)
+                    </h3>
+                  </div>
+                  <p className="text-[11.5px] text-zinc-400">
+                    Cria <span className="font-mono-code text-zinc-200">1100 x 1080 (progressivo)</span> no monitor principal e ativa o modo de escala <span className="text-white font-medium">Tela inteira</span> para jogar FiveM esticado.
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => openNvidiaControlPanel()}
+                  className="btn-mono-secondary shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
+                  Abrir Painel NVIDIA
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                <div className="rounded-lg bg-[#070708] border border-white/[0.08] p-3 space-y-1">
+                  <div className="text-[10px] font-mono-code uppercase tracking-wider text-zinc-500">
+                    Resolução FiveM
+                  </div>
+                  <div className="text-sm font-semibold font-mono-code text-white tabular-nums">
+                    1100 x 1080
+                  </div>
+                  <div className="text-[10.5px] font-mono-code text-zinc-400">
+                    {valDisplay?.has1100Mode
+                      ? `Criada (@${valDisplay.mode1100Hz}Hz)`
+                      : "Não criada ainda"}
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-[#070708] border border-white/[0.08] p-3 space-y-1">
+                  <div className="text-[10px] font-mono-code uppercase tracking-wider text-zinc-500">
+                    Modo de Escala
+                  </div>
+                  <div className="text-sm font-semibold text-white">
+                    {valDisplay?.isFullscreenScaling ? "Tela inteira" : "Padrão / Outra"}
+                  </div>
+                  <div className="text-[10.5px] font-mono-code text-zinc-400">
+                    Escala em Vídeo
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-[#070708] border border-white/[0.08] p-3 space-y-1">
+                  <div className="text-[10px] font-mono-code uppercase tracking-wider text-zinc-500">
+                    Resolução Atual
+                  </div>
+                  <div className="text-sm font-semibold font-mono-code text-white tabular-nums">
+                    {valDisplay
+                      ? `${valDisplay.currentWidth} x ${valDisplay.currentHeight}`
+                      : "--"}
+                  </div>
+                  <div className="text-[10.5px] font-mono-code text-zinc-400 tabular-nums">
+                    {valDisplay ? `${valDisplay.currentHz}Hz · ${valDisplay.primaryDevice}` : "Lendo..."}
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-[#070708] border border-white/[0.08] p-3 space-y-1">
+                  <div className="text-[10px] font-mono-code uppercase tracking-wider text-zinc-500">
+                    Driver NVIDIA
+                  </div>
+                  <div className="text-sm font-semibold text-white">
+                    {valDisplay?.nvidiaDriverReady ? "Detectado" : "Pendente"}
+                  </div>
+                  <div className="text-[10.5px] font-mono-code text-zinc-400">
+                    {valDisplay?.nvidiaDriverReady ? "nvapi64.dll OK" : "Instale o driver antes"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+                <button
+                  onClick={() => handleSetupCustomNvidia(1100, 1080, "FiveM")}
+                  disabled={applyingValDisplay}
+                  className="btn-mono-primary flex items-center gap-2 px-4 py-2 rounded-xl text-xs cursor-pointer disabled:opacity-40"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  {applyingValDisplay
+                    ? "Configurando no Painel NVIDIA..."
+                    : "Criar 1100x1080 + Ativar Tela Inteira (NVIDIA)"}
+                </button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => handleSwitchResolution(1100, 1080, valDisplay?.mode1100Hz)}
+                    disabled={applyingValDisplay || !valDisplay?.has1100Mode}
+                    className={`px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-35 transition-colors ${
+                      valDisplay?.currentWidth === 1100 && valDisplay?.currentHeight === 1080
+                        ? "bg-white text-black font-semibold"
+                        : "btn-mono-secondary"
+                    }`}
+                  >
+                    Aplicar 1100x1080 Agora
+                  </button>
+                  <button
+                    onClick={() => handleSwitchResolution(1920, 1080)}
+                    disabled={applyingValDisplay}
+                    className={`px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-35 transition-colors ${
+                      valDisplay?.currentWidth === 1920 && valDisplay?.currentHeight === 1080
+                        ? "bg-white/[0.12] border border-white/25 text-white"
+                        : "btn-mono-secondary"
+                    }`}
+                  >
+                    Voltar 1920x1080
+                  </button>
+                </div>
+              </div>
+            </SpotlightCard>
+          )}
+
           {/* Native Ks Graphic V3 Mod Pack (iKsI + iKsM embedded in ForgePC.exe) */}
           {isFivemTab && (
             <SpotlightCard className="rounded-xl p-4 space-y-4">
@@ -1019,7 +1154,7 @@ export function GamesTab({
             />
           )}
 
-          {/* Native VALORANT NVIDIA 1568x1080 + Full-Screen Scaling Configurator */}
+          {/* Native VALORANT NVIDIA 1568x1080 + 1024x1024 + Full-Screen Scaling Configurator */}
           {isValorantTab && (
             <SpotlightCard className="rounded-xl p-5 space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-4">
@@ -1027,11 +1162,11 @@ export function GamesTab({
                   <div className="flex items-center gap-2 flex-wrap">
                     <Monitor className="w-4 h-4 text-white" />
                     <h3 className="text-[15px] font-semibold tracking-[-0.02em] text-white">
-                      Resolução Personalizada NVIDIA - 1568 × 1080 (Tela Inteira)
+                      Resoluções Personalizadas NVIDIA - 1568 x 1080 e 1024 x 1024 (Tela Inteira)
                     </h3>
                   </div>
                   <p className="text-xs text-zinc-400">
-                    Após instalar o driver da NVIDIA, cria <span className="font-mono-code text-zinc-200">1568 × 1080 (progressivo)</span> no monitor principal e define o modo de escala para <span className="text-white font-medium">Tela inteira</span>.
+                    Após instalar o driver da NVIDIA, cria <span className="font-mono-code text-zinc-200">1568 x 1080</span> e <span className="font-mono-code text-zinc-200">1024 x 1024</span> (progressivo) no monitor principal e define o modo de escala para <span className="text-white font-medium">Tela inteira</span>.
                   </p>
                 </div>
 
@@ -1045,17 +1180,31 @@ export function GamesTab({
               </div>
 
               {/* Live Status Readout */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
                 <div className="rounded-lg bg-[#070708] border border-white/[0.08] p-3 space-y-1">
                   <div className="text-[10px] font-mono-code uppercase tracking-wider text-zinc-500">
-                    Resolução Alvo
+                    Resolução 1
                   </div>
                   <div className="text-sm font-semibold font-mono-code text-white tabular-nums">
-                    1568 × 1080
+                    1568 x 1080
                   </div>
                   <div className="text-[10.5px] font-mono-code text-zinc-400">
                     {valDisplay?.has1568Mode
                       ? `Criada (@${valDisplay.mode1568Hz}Hz)`
+                      : "Não criada ainda"}
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-[#070708] border border-white/[0.08] p-3 space-y-1">
+                  <div className="text-[10px] font-mono-code uppercase tracking-wider text-zinc-500">
+                    Resolução 2
+                  </div>
+                  <div className="text-sm font-semibold font-mono-code text-white tabular-nums">
+                    1024 x 1024
+                  </div>
+                  <div className="text-[10.5px] font-mono-code text-zinc-400">
+                    {valDisplay?.has1024Mode
+                      ? `Criada (@${valDisplay.mode1024Hz}Hz)`
                       : "Não criada ainda"}
                   </div>
                 </div>
@@ -1078,7 +1227,7 @@ export function GamesTab({
                   </div>
                   <div className="text-sm font-semibold font-mono-code text-white tabular-nums">
                     {valDisplay
-                      ? `${valDisplay.currentWidth} × ${valDisplay.currentHeight}`
+                      ? `${valDisplay.currentWidth} x ${valDisplay.currentHeight}`
                       : "--"}
                   </div>
                   <div className="text-[10.5px] font-mono-code text-zinc-400 tabular-nums">
@@ -1109,31 +1258,42 @@ export function GamesTab({
                   <Wand2 className="w-3.5 h-3.5" />
                   {applyingValDisplay
                     ? "Configurando no Painel NVIDIA..."
-                    : "Criar 1568×1080 + Ativar Tela Inteira (NVIDIA)"}
+                    : "Criar 1568x1080 + 1024x1024 + Tela Inteira (NVIDIA)"}
                 </button>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
-                    onClick={() => handleSwitchResolution(1568, 1080)}
+                    onClick={() => handleSwitchResolution(1568, 1080, valDisplay?.mode1568Hz)}
                     disabled={applyingValDisplay || !valDisplay?.has1568Mode}
                     className={`px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-35 transition-colors ${
-                      valDisplay?.currentWidth === 1568
+                      valDisplay?.currentWidth === 1568 && valDisplay?.currentHeight === 1080
                         ? "bg-white text-black font-semibold"
                         : "btn-mono-secondary"
                     }`}
                   >
-                    Aplicar 1568×1080 Agora
+                    Aplicar 1568x1080
+                  </button>
+                  <button
+                    onClick={() => handleSwitchResolution(1024, 1024, valDisplay?.mode1024Hz)}
+                    disabled={applyingValDisplay || !valDisplay?.has1024Mode}
+                    className={`px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-35 transition-colors ${
+                      valDisplay?.currentWidth === 1024 && valDisplay?.currentHeight === 1024
+                        ? "bg-white text-black font-semibold"
+                        : "btn-mono-secondary"
+                    }`}
+                  >
+                    Aplicar 1024x1024
                   </button>
                   <button
                     onClick={() => handleSwitchResolution(1920, 1080)}
                     disabled={applyingValDisplay}
                     className={`px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-35 transition-colors ${
-                      valDisplay?.currentWidth === 1920
+                      valDisplay?.currentWidth === 1920 && valDisplay?.currentHeight === 1080
                         ? "bg-white/[0.12] border border-white/25 text-white"
                         : "btn-mono-secondary"
                     }`}
                   >
-                    Voltar 1920×1080
+                    Voltar 1920x1080
                   </button>
                 </div>
               </div>
@@ -1141,8 +1301,9 @@ export function GamesTab({
               {/* Quick Compact Reference */}
               <div className="rounded-lg bg-[#050505] border border-white/[0.07] px-3.5 py-2.5 text-[11px] text-zinc-400 flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  <strong className="text-zinc-200">Referência Painel NVIDIA:</strong> Mudar resolução → Personalizar →{" "}
-                  <span className="font-mono-code text-zinc-200">1568 × 1080</span> (progressivo, 180Hz) · Tamanho e posição →{" "}
+                  <strong className="text-zinc-200">Referência Painel NVIDIA:</strong> Mudar resolução -&gt; Personalizar -&gt;{" "}
+                  <span className="font-mono-code text-zinc-200">1568 x 1080</span> e{" "}
+                  <span className="font-mono-code text-zinc-200">1024 x 1024</span> (progressivo) | Tamanho e posição -&gt;{" "}
                   <span className="text-zinc-200 font-medium">Tela inteira</span> (Escala em Vídeo).
                 </span>
               </div>

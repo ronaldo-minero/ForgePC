@@ -220,6 +220,10 @@ pub struct ValorantDisplayStatus {
     pub current_hz: u32,
     pub has_1568_mode: bool,
     pub mode_1568_hz: u32,
+    pub has_1024_mode: bool,
+    pub mode_1024_hz: u32,
+    pub has_1100_mode: bool,
+    pub mode_1100_hz: u32,
     pub is_fullscreen_scaling: bool,
     pub nvidia_driver_ready: bool,
 }

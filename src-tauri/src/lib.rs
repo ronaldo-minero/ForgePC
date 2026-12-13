@@ -238,6 +238,24 @@ async fn setup_nvidia_1568_and_fullscreen(app: AppHandle) -> TaskResult {
 }
 
 #[tauri::command]
+async fn setup_nvidia_custom_resolution(
+    app: AppHandle,
+    width: u32,
+    height: u32,
+    label: String,
+) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        display_nvidia::setup_nvidia_custom_resolution(&app, width, height, &label)
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
 async fn switch_primary_resolution(
     app: AppHandle,
     width: u32,
@@ -557,6 +575,7 @@ pub fn run() {
             apply_fivem_graphics_preset,
             get_valorant_display_status,
             setup_nvidia_1568_and_fullscreen,
+            setup_nvidia_custom_resolution,
             switch_primary_resolution,
             open_nvidia_control_panel,
             get_live_perf_snapshot,

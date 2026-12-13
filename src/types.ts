@@ -187,6 +187,10 @@ export interface ValorantDisplayStatus {
   currentHz: number;
   has1568Mode: boolean;
   mode1568Hz: number;
+  has1024Mode: boolean;
+  mode1024Hz: number;
+  has1100Mode: boolean;
+  mode1100Hz: number;
   isFullscreenScaling: boolean;
   nvidiaDriverReady: boolean;
 }

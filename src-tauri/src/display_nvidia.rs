@@ -410,7 +410,12 @@ const NV_CUSTOM_1568X1080_180HZ: [u8; 144] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-fn create_nvapi_custom_1568(device_name: &str, monitor_hz: u32) -> Result<String, String> {
+fn create_nvapi_custom_resolution(
+    device_name: &str,
+    width: u32,
+    height: u32,
+    monitor_hz: u32,
+) -> Result<String, String> {
     let dll_name = CString::new("nvapi64.dll").unwrap();
     let hmod = unsafe { LoadLibraryA(dll_name.as_ptr()) };
     if hmod.is_null() {
@@ -462,6 +467,11 @@ fn create_nvapi_custom_1568(device_name: &str, monitor_hz: u32) -> Result<String
         }
 
         let mut cust = NV_CUSTOM_1568X1080_180HZ;
+        let w_bytes = width.to_le_bytes();
+        cust[4..8].copy_from_slice(&w_bytes);
+        let h_bytes = height.to_le_bytes();
+        cust[8..12].copy_from_slice(&h_bytes);
+
         // If monitor native Hz isn't 180Hz, update rr (offset 80) and rr_x1k (offset 84) cleanly
         if monitor_hz > 0 && monitor_hz != 180 {
             let rr_bytes = (monitor_hz as u16).to_le_bytes();
@@ -479,11 +489,18 @@ fn create_nvapi_custom_1568(device_name: &str, monitor_hz: u32) -> Result<String
         }
 
         let nv_try: NvTryCustFn = unsafe { std::mem::transmute(p_try) };
-        let rc_try = unsafe { nv_try(&disp_id, 1, cust.as_mut_ptr()) };
+        let mut rc_try = unsafe { nv_try(&disp_id, 1, cust.as_mut_ptr()) };
+        if rc_try != 0 {
+            // Fallback: let NVIDIA driver auto-compute timing fields
+            for b in &mut cust[44..80] {
+                *b = 0;
+            }
+            rc_try = unsafe { nv_try(&disp_id, 1, cust.as_mut_ptr()) };
+        }
         if rc_try != 0 {
             return Err(format!(
-                "NvAPI_DISP_TryCustomDisplay retornou erro {} no monitor {}.",
-                rc_try, device_name
+                "NvAPI_DISP_TryCustomDisplay ({}x{}) retornou erro {} no monitor {}.",
+                width, height, rc_try, device_name
             ));
         }
 
@@ -497,13 +514,15 @@ fn create_nvapi_custom_1568(device_name: &str, monitor_hz: u32) -> Result<String
 
         if rc_save != 0 {
             return Err(format!(
-                "NvAPI_DISP_SaveCustomDisplay retornou erro {}.",
-                rc_save
+                "NvAPI_DISP_SaveCustomDisplay ({}x{}) retornou erro {}.",
+                width, height, rc_save
             ));
         }
 
         Ok(format!(
-            "Resolução 1568x1080 @{}Hz criada e salva no Painel NVIDIA ({}).",
+            "Resolução {}x{} @{}Hz criada e salva no Painel NVIDIA ({}).",
+            width,
+            height,
             if monitor_hz > 0 { monitor_hz } else { 180 },
             device_name
         ))
@@ -517,6 +536,8 @@ pub fn get_valorant_display_status() -> ValorantDisplayStatus {
     let primary_device = get_primary_display_name();
     let (cur_w, cur_h, cur_hz) = get_current_mode(&primary_device);
     let (has_1568, hz_1568) = has_resolution_mode(&primary_device, 1568, 1080);
+    let (has_1024, hz_1024) = has_resolution_mode(&primary_device, 1024, 1024);
+    let (has_1100, hz_1100) = has_resolution_mode(&primary_device, 1100, 1080);
     let is_fullscreen_scaling = check_primary_scaling_is_stretched();
 
     let nvapi_path = std::env::var("SystemRoot")
@@ -531,21 +552,34 @@ pub fn get_valorant_display_status() -> ValorantDisplayStatus {
         current_hz: cur_hz,
         has_1568_mode: has_1568,
         mode_1568_hz: if hz_1568 > 0 { hz_1568 } else { cur_hz },
+        has_1024_mode: has_1024,
+        mode_1024_hz: if hz_1024 > 0 { hz_1024 } else { cur_hz },
+        has_1100_mode: has_1100,
+        mode_1100_hz: if hz_1100 > 0 { hz_1100 } else { cur_hz },
         is_fullscreen_scaling,
         nvidia_driver_ready,
     }
 }
 
-pub fn setup_nvidia_1568_and_fullscreen(app: &AppHandle) -> TaskResult {
-    let source = "VALORANT · NVIDIA";
+pub fn setup_nvidia_custom_resolution(
+    app: &AppHandle,
+    width: u32,
+    height: u32,
+    label: &str,
+) -> TaskResult {
+    let source = if label.trim().is_empty() {
+        "NVIDIA · Resolução".to_string()
+    } else {
+        format!("{} · NVIDIA", label.trim())
+    };
     let primary = get_primary_display_name();
     let (_, _, cur_hz) = get_current_mode(&primary);
-    let (already_exists, _) = has_resolution_mode(&primary, 1568, 1080);
+    let (already_exists, _) = has_resolution_mode(&primary, width, height);
 
     emit_log(
         app,
         "info",
-        source,
+        &source,
         format!("Monitor principal detectado: {} (@{}Hz)", primary, cur_hz),
     );
 
@@ -555,29 +589,107 @@ pub fn setup_nvidia_1568_and_fullscreen(app: &AppHandle) -> TaskResult {
         emit_log(
             app,
             "info",
-            source,
-            "Resolução 1568x1080 já está criada no Painel NVIDIA.",
+            &source,
+            format!("Resolução {}x{} já está criada no Painel NVIDIA.", width, height),
         );
-        notes.push("1568x1080 já existente".into());
+        notes.push(format!("{}x{} já existente", width, height));
     } else {
         emit_log(
             app,
             "info",
-            source,
-            format!("Criando resolução personalizada 1568x1080 @{}Hz via NVAPI...", cur_hz),
+            &source,
+            format!("Criando resolução personalizada {}x{} @{}Hz via NVAPI...", width, height, cur_hz),
         );
-        match create_nvapi_custom_1568(&primary, cur_hz) {
+        match create_nvapi_custom_resolution(&primary, width, height, cur_hz) {
             Ok(msg) => {
-                emit_log(app, "success", source, &msg);
-                notes.push("1568x1080 criada no Painel NVIDIA".into());
+                emit_log(app, "success", &source, &msg);
+                notes.push(format!("{}x{} criada no Painel NVIDIA", width, height));
             }
             Err(e) => {
-                emit_log(app, "error", source, &e);
+                emit_log(app, "error", &source, &e);
                 return TaskResult {
                     ok: false,
                     message: e,
                     detail: None,
                 };
+            }
+        }
+    }
+
+    emit_log(
+        app,
+        "info",
+        &source,
+        "Aplicando modo de escala: Tela inteira (Stretched) no monitor principal...",
+    );
+    match set_primary_scaling_stretched() {
+        Ok(_) => {
+            emit_log(
+                app,
+                "success",
+                &source,
+                "Modo de escala 'Tela inteira' aplicado com sucesso!",
+            );
+            notes.push("Escala Tela Inteira ativa".into());
+        }
+        Err(e) => {
+            emit_log(app, "warn", &source, format!("Aviso ao definir escala: {}", e));
+            notes.push("Verifique escala no Painel NVIDIA".into());
+        }
+    }
+
+    TaskResult {
+        ok: true,
+        message: format!("{} configurado: {}!", label, notes.join(" | ")),
+        detail: Some(primary),
+    }
+}
+
+pub fn setup_nvidia_1568_and_fullscreen(app: &AppHandle) -> TaskResult {
+    let source = "VALORANT · NVIDIA";
+    let primary = get_primary_display_name();
+    let (_, _, cur_hz) = get_current_mode(&primary);
+
+    emit_log(
+        app,
+        "info",
+        source,
+        format!("Monitor principal detectado: {} (@{}Hz)", primary, cur_hz),
+    );
+
+    let mut notes: Vec<String> = Vec::new();
+    let targets: [(u32, u32); 2] = [(1568, 1080), (1024, 1024)];
+
+    for (w, h) in targets {
+        let (already_exists, _) = has_resolution_mode(&primary, w, h);
+        if already_exists {
+            emit_log(
+                app,
+                "info",
+                source,
+                format!("Resolução {}x{} já está criada no Painel NVIDIA.", w, h),
+            );
+            notes.push(format!("{}x{} OK", w, h));
+        } else {
+            emit_log(
+                app,
+                "info",
+                source,
+                format!("Criando resolução personalizada {}x{} @{}Hz via NVAPI...", w, h, cur_hz),
+            );
+            match create_nvapi_custom_resolution(&primary, w, h, cur_hz) {
+                Ok(msg) => {
+                    emit_log(app, "success", source, &msg);
+                    notes.push(format!("{}x{} criada", w, h));
+                }
+                Err(e) => {
+                    emit_log(app, "error", source, &e);
+                    return TaskResult {
+                        ok: false,
+                        message: e,
+                        detail: None,
+                    };
+                }
             }
         }
     }
@@ -607,7 +719,7 @@ pub fn setup_nvidia_1568_and_fullscreen(app: &AppHandle) -> TaskResult {
 
     TaskResult {
         ok: true,
-        message: format!("VALORANT configurado: {}!", notes.join(" · ")),
+        message: format!("VALORANT configurado: {}!", notes.join(" | ")),
         detail: Some(primary),
     }
 }
@@ -660,8 +772,8 @@ pub fn switch_primary_resolution(
 
     let Some(mut dm) = best_mode else {
         let msg = format!(
-            "Modo {}x{} não encontrado em {}. Clique em 'Criar 1568x1080' primeiro!",
-            width, height, primary
+            "Modo {}x{} não encontrado em {}. Clique em 'Criar {}x{}' primeiro!",
+            width, height, primary, width, height
         );
         emit_log(app, "error", source, &msg);
         return TaskResult { ok: false, message: msg, detail: None };
@@ -669,7 +781,7 @@ pub fn switch_primary_resolution(
 
     // Only set DMDFO_STRETCH on non-native stretched modes; keep driver fields untouched for native 1920x1080
     dm.dm_fields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY;
-    if width == 1568 && height == 1080 {
+    if width != 1920 || height != 1080 {
         dm.dm_fields |= DM_DISPLAYFIXEDOUTPUT;
         dm.dm_display_fixed_output = DMDFO_STRETCH;
     }
