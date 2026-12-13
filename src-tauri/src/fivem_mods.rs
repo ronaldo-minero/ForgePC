@@ -373,10 +373,28 @@ pub(crate) fn extract_prefix_to_dir_pub(
     extract_prefix_to_dir(app, source, archive, prefix, target_dir, log_each_file)
 }
 
-/// Opens the native embedded Ks Graphic V3 ZIP payload directly from the PE overlay
-/// at the end of ForgePC.exe using the exact 24-byte FGPCZIP1 trailer (zero RAM copy).
+/// Opens the FiveM mod pack ZIP from:
+/// 1) Installed optional plugin (ForgePC_Data\plugins\fivem_pack.zip)
+/// 2) Legacy embedded PE overlay (FGPCZIP1 trailer) if present
+/// 3) Dev-mode workspace asset (only in target\debug)
 fn open_embedded_payload() -> Result<ZipArchive<SubFile>, String> {
+    // 1) Optional plugin installed in ForgePC_Data\plugins\fivem_pack.zip
+    if let Ok(plugin_zip) = crate::plugins_manager::get_fivem_plugin_path() {
+        if let Ok(file) = File::open(&plugin_zip) {
+            if let Ok(len) = file.metadata().map(|m| m.len()) {
+                if let Ok(sub) = SubFile::new(file, 0, len) {
+                    if let Ok(archive) = ZipArchive::new(sub) {
+                        if archive.len() > 0 {
+                            return Ok(archive);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if let Ok(exe_path) = std::env::current_exe() {
+        // 2) Legacy embedded PE overlay (FGPCZIP1 trailer)
         if let Ok(mut file) = File::open(&exe_path) {
             if let Ok(file_len) = file.metadata().map(|m| m.len()) {
                 if file_len > 24 && file.seek(SeekFrom::Start(file_len - 24)).is_ok() {
@@ -397,14 +415,12 @@ fn open_embedded_payload() -> Result<ZipArchive<SubFile>, String> {
                 }
             }
         }
-        // Fallback for unpackaged dev builds
-        if let Some(parent) = exe_path.parent() {
-            for rel in [
-                "ks_graphic_v3.zip",
-                "assets\\fivem\\ks_graphic_v3.zip",
-                "..\\..\\assets\\fivem\\ks_graphic_v3.zip",
-            ] {
-                let cand = parent.join(rel);
+
+        // 3) Dev build fallback only (target\debug)
+        let exe_lower = exe_path.to_string_lossy().to_lowercase();
+        if exe_lower.contains(r"\target\debug\") {
+            if let Some(parent) = exe_path.parent() {
+                let cand = parent.join(r"..\..\assets\fivem\ks_graphic_v3.zip");
                 if let Ok(file) = File::open(&cand) {
                     if let Ok(len) = file.metadata().map(|m| m.len()) {
                         if let Ok(sub) = SubFile::new(file, 0, len) {
@@ -418,7 +434,7 @@ fn open_embedded_payload() -> Result<ZipArchive<SubFile>, String> {
         }
     }
 
-    Err("Pacote nativo Ks Graphic V3 não encontrado dentro do executável.".into())
+    Err("Plugin FiveM não instalado. Baixe na aba Configurações > Plugins para usar os mods do FiveM.".into())
 }
 
 fn check_iksi_present(dir: &Path) -> bool {

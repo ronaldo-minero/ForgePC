@@ -123,7 +123,7 @@ export const TWEAKS_CATALOG: TweakDefinition[] = [
 ];
 
 export const DEFAULT_PROFILE: UserProfile = {
-  version: 6,
+  version: 7,
   remoteSyncUrl: "",
   appliedTweaks: [],
   apps: [
@@ -510,6 +510,16 @@ export const DEFAULT_PROFILE: UserProfile = {
       directUrl: "https://hyperx.com/pages/ngenuity",
       tags: ["periférico", "áudio"],
       hardwareMatch: "HYPERX",
+    },
+    {
+      id: "rapoo-ahub",
+      name: "Rapoo A HUB",
+      description: "Software oficial da Rapoo para DPI, polling rate, macros e firmware do mouse.",
+      category: "Drivers & Periféricos",
+      sourceType: "url_page",
+      directUrl: "https://www.rapoo.com/en/support/downloadcenter",
+      tags: ["periférico", "mouse", "rapoo"],
+      hardwareMatch: "RAPOO",
     },
     {
       id: "vcredist",

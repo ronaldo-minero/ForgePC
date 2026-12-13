@@ -1,8 +1,17 @@
-import { ArrowRight, Check, Download, RefreshCw } from "lucide-react";
-import type { WingetUpgradeItem } from "../types";
+import { ArrowRight, Check, Download, RefreshCw, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  applySelfUpdate,
+  checkSelfUpdate,
+  subscribeSelfUpdateProgress,
+} from "../lib/tauriBridge";
+import type { SelfUpdateInfo, SelfUpdateProgress, WingetUpgradeItem } from "../types";
 import { SpotlightCard } from "./SpotlightCard";
 
 interface UpdaterTabProps {
+  appVersion: string;
+  selfUpdate: SelfUpdateInfo | null;
+  onSelfUpdateInfo: (info: SelfUpdateInfo) => void;
   upgrades: WingetUpgradeItem[];
   scanning: boolean;
   hasScanned: boolean;
@@ -10,9 +19,13 @@ interface UpdaterTabProps {
   onScan: () => void;
   onUpgradeOne: (item: WingetUpgradeItem) => void;
   onUpgradeAll: () => void;
+  onNotify?: (kind: "success" | "error" | "info", text: string) => void;
 }
 
 export function UpdaterTab({
+  appVersion,
+  selfUpdate,
+  onSelfUpdateInfo,
   upgrades,
   scanning,
   hasScanned,
@@ -20,9 +33,129 @@ export function UpdaterTab({
   onScan,
   onUpgradeOne,
   onUpgradeAll,
+  onNotify,
 }: UpdaterTabProps) {
+  const [checkingSelf, setCheckingSelf] = useState(false);
+  const [updatingSelf, setUpdatingSelf] = useState(false);
+  const [selfProgress, setSelfProgress] = useState<SelfUpdateProgress | null>(null);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    subscribeSelfUpdateProgress((ev) => setSelfProgress(ev)).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  const handleCheckSelf = async () => {
+    setCheckingSelf(true);
+    try {
+      const info = await checkSelfUpdate();
+      onSelfUpdateInfo(info);
+      onNotify?.(
+        info.updateAvailable ? "info" : info.checkedOk ? "success" : "info",
+        info.statusMessage
+      );
+    } finally {
+      setCheckingSelf(false);
+    }
+  };
+
+  const handleApplySelf = async () => {
+    if (!selfUpdate || updatingSelf) return;
+    setUpdatingSelf(true);
+    setSelfProgress({
+      percent: 1,
+      downloadedMb: 0,
+      totalMb: selfUpdate.assetSizeMb || 427,
+      stage: "downloading",
+    });
+    const res = await applySelfUpdate(
+      selfUpdate.downloadUrl ?? null,
+      selfUpdate.latestVersion,
+      selfUpdate.assetSizeMb || 427,
+      selfUpdate.usedGhCli
+    );
+    if (!res.ok) {
+      setUpdatingSelf(false);
+      onNotify?.("error", res.message);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-10 animate-view-enter">
+      {/* ForgePC Self-Update Card */}
+      <SpotlightCard className="rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Sparkles className="w-4 h-4 text-white shrink-0" />
+              <h2 className="text-sm font-semibold text-white">
+                ForgePC {appVersion} - Auto-Atualizador (GitHub Releases)
+              </h2>
+              {selfUpdate?.updateAvailable && (
+                <span className="px-2 py-0.5 rounded bg-white text-black text-[10px] font-mono-code font-bold">
+                  NOVA: {selfUpdate.latestVersion}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-zinc-400">
+              {selfUpdate
+                ? selfUpdate.statusMessage
+                : "Verifica automaticamente na abertura se existe uma nova versão do ForgePC no GitHub."}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={handleCheckSelf}
+              disabled={checkingSelf || updatingSelf}
+              className="btn-mono-secondary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checkingSelf ? "animate-spin" : ""}`} />
+              {checkingSelf ? "Checando..." : "Verificar ForgePC"}
+            </button>
+
+            {selfUpdate?.updateAvailable && (
+              <button
+                onClick={handleApplySelf}
+                disabled={updatingSelf}
+                className="btn-mono-primary flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {updatingSelf ? "Atualizando..." : `Atualizar para ${selfUpdate.latestVersion}`}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {updatingSelf && selfProgress && (
+          <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+            <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-300 tabular-nums">
+              <span>
+                {selfProgress.stage === "restarting"
+                  ? "Substituindo executável e reiniciando..."
+                  : selfProgress.stage === "verifying"
+                    ? "Verificando integridade..."
+                    : "Baixando nova versão..."}
+              </span>
+              <span>
+                {selfProgress.percent}% ({selfProgress.downloadedMb.toFixed(0)} /{" "}
+                {selfProgress.totalMb.toFixed(0)} MB)
+              </span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+              <div
+                className="h-full bg-white transition-all duration-200"
+                style={{ width: `${Math.max(2, selfProgress.percent)}%` }}
+              />
+            </div>
+          </div>
+        )}
+      </SpotlightCard>
+
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div className="space-y-1">
           <div className="text-[10px] font-mono-code uppercase tracking-[0.18em] text-zinc-500">

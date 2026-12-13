@@ -1,21 +1,107 @@
+mod device_watcher;
 mod display_nvidia;
 mod dns_bench;
 mod fivem_mods;
 mod fivem_reshade;
 mod hardware;
 mod models;
+mod mouse_battery;
 mod perf_monitor;
+mod plugins_manager;
+mod self_updater;
+mod start_menu;
 mod startup_manager;
 mod system_ops;
 
 use models::{
     ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, FivemCacheStatus, FivemGraphicsStatus,
-    GameModAction, HardwareInfo, KsGraphicStatus, LivePerfSnapshot, PortablePaths, RamCleanResult,
-    ReShadeConfig, ReShadeStatus, StartupItem, TaskResult, UserProfile, ValorantDisplayStatus,
+    FivemPluginStatus, GameModAction, HardwareInfo, KsGraphicStatus, LivePerfSnapshot,
+    MouseBatteryInfo, PeripheralBatteries, PortablePaths, RamCleanResult, ReShadeConfig,
+    ReShadeStatus, SelfUpdateInfo, StartupItem, TaskResult, UserProfile, ValorantDisplayStatus,
     WingetUpgradeItem,
 };
 use std::fs;
 use tauri::AppHandle;
+
+#[tauri::command]
+fn get_fivem_plugin_status() -> FivemPluginStatus {
+    plugins_manager::get_fivem_plugin_status()
+}
+
+#[tauri::command]
+async fn install_fivem_plugin(app: AppHandle) -> TaskResult {
+    plugins_manager::install_fivem_plugin(&app).await
+}
+
+#[tauri::command]
+async fn import_fivem_plugin_file(app: AppHandle, zip_path: String) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        plugins_manager::import_fivem_plugin_from_file(&app, &zip_path)
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+fn uninstall_fivem_plugin(app: AppHandle) -> TaskResult {
+    plugins_manager::uninstall_fivem_plugin(&app)
+}
+
+#[tauri::command]
+fn get_app_version() -> String {
+    format!("v{}", self_updater::CURRENT_VERSION)
+}
+
+#[tauri::command]
+async fn check_self_update() -> SelfUpdateInfo {
+    self_updater::check_self_update().await
+}
+
+#[tauri::command]
+async fn apply_self_update(
+    app: AppHandle,
+    download_url: Option<String>,
+    latest_version: String,
+    expected_mb: f64,
+    use_gh_cli: bool,
+) -> TaskResult {
+    self_updater::download_and_apply_self_update(
+        &app,
+        download_url.as_deref(),
+        &latest_version,
+        expected_mb,
+        use_gh_cli,
+    )
+    .await
+}
+
+#[tauri::command]
+fn get_windows_username() -> String {
+    start_menu::get_windows_display_first_name()
+}
+
+#[tauri::command]
+async fn get_mouse_battery() -> Option<MouseBatteryInfo> {
+    tokio::task::spawn_blocking(mouse_battery::get_mouse_battery)
+        .await
+        .ok()
+        .flatten()
+}
+
+#[tauri::command]
+async fn get_peripheral_batteries() -> PeripheralBatteries {
+    tokio::task::spawn_blocking(mouse_battery::get_peripheral_batteries)
+        .await
+        .unwrap_or(PeripheralBatteries {
+            mouse: None,
+            headset: None,
+            controller: None,
+        })
+}
 
 #[tauri::command]
 async fn get_hardware_info() -> Result<HardwareInfo, String> {
@@ -161,6 +247,22 @@ async fn check_winget_upgrades() -> Result<Vec<WingetUpgradeItem>, String> {
 #[tauri::command]
 async fn upgrade_winget_app(app: AppHandle, id: Option<String>) -> TaskResult {
     tokio::task::spawn_blocking(move || system_ops::upgrade_winget_package(&app, id.as_deref()))
+        .await
+        .unwrap_or_else(|e| TaskResult {
+            ok: false,
+            message: e.to_string(),
+            detail: None,
+        })
+}
+
+#[tauri::command]
+fn list_installed_ai_skills() -> Vec<String> {
+    system_ops::list_installed_ai_skills()
+}
+
+#[tauri::command]
+async fn install_ai_skill(app: AppHandle, skill_name: String, repo: String) -> TaskResult {
+    tokio::task::spawn_blocking(move || system_ops::install_ai_skill_repo(&app, &skill_name, &repo))
         .await
         .unwrap_or_else(|e| TaskResult {
             ok: false,
@@ -549,9 +651,27 @@ fn save_reshade_config(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let handle = app.handle().clone();
+            device_watcher::start_device_watcher(handle);
+            std::thread::spawn(|| {
+                start_menu::ensure_windows_search_registration();
+            });
+            Ok(())
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            get_fivem_plugin_status,
+            install_fivem_plugin,
+            import_fivem_plugin_file,
+            uninstall_fivem_plugin,
+            get_app_version,
+            check_self_update,
+            apply_self_update,
+            get_windows_username,
+            get_mouse_battery,
+            get_peripheral_batteries,
             get_hardware_info,
             get_portable_paths,
             load_profile_json,
@@ -568,6 +688,8 @@ pub fn run() {
             apply_custom_file,
             check_winget_upgrades,
             upgrade_winget_app,
+            list_installed_ai_skills,
+            install_ai_skill,
             create_restore_point,
             run_tweak,
             preview_github_latest,

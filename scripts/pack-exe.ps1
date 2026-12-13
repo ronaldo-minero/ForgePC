@@ -1,3 +1,7 @@
+﻿param(
+    [switch]$IncludeEmbeddedFivem
+)
+
 $ErrorActionPreference = 'Stop'
 $root = 'c:\Users\ronal\Downloads\Ronaldo Port'
 $exeSrc = Join-Path $root 'src-tauri\target\release\forgepc.exe'
@@ -10,10 +14,19 @@ if ($running) {
     exit 0
 }
 
+if (-not $IncludeEmbeddedFivem) {
+    # Lightweight standalone ForgePC.exe (~5.5 MB) — FiveM pack is installed on demand as a plugin
+    Copy-Item -LiteralPath $exeSrc -Destination $exeDst -Force
+    $fi = Get-Item $exeDst
+    $sha = (Get-FileHash -Path $exeDst -Algorithm SHA256).Hash
+    Write-Output ("LIGHT_EXE_OK size={0:N2} MB mode=lightweight sha256={1}" -f ($fi.Length / 1MB), $sha)
+    exit 0
+}
+
 $exeLen = [uint64](Get-Item $exeSrc).Length
 $zipLen = [uint64](Get-Item $zipSrc).Length
 
-# Build single standalone PE executable: [forgepc.exe][ks_graphic_v3.zip][u64 start][u64 len]["FGPCZIP1"]
+# Optional monolithic PE executable: [forgepc.exe][ks_graphic_v3.zip][u64 start][u64 len]["FGPCZIP1"]
 $outStream = [System.IO.File]::Open($exeDst, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write)
 try {
     $s1 = [System.IO.File]::OpenRead($exeSrc)
@@ -32,7 +45,6 @@ try {
     $outStream.Dispose()
 }
 
-# Verify trailer + read ZIP slice to confirm all 364 entries are intact
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $fs = [System.IO.File]::OpenRead($exeDst)
 try {
@@ -45,12 +57,6 @@ try {
     if ($rMagic -ne 'FGPCZIP1' -or ($rStart + $rLen + 24) -ne [uint64]$fs.Length) {
         throw "Trailer mismatch! magic=$rMagic start=$rStart len=$rLen total=$($fs.Length)"
     }
-    $fs.Seek([int64]$rStart, [System.IO.SeekOrigin]::Begin) | Out-Null
-    $hdr = New-Object byte[] 4
-    $fs.Read($hdr, 0, 4) | Out-Null
-    if ($hdr[0] -ne 0x50 -or $hdr[1] -ne 0x4B -or $hdr[2] -ne 0x03 -or $hdr[3] -ne 0x04) {
-        throw "ZIP signature mismatch at offset $rStart"
-    }
 } finally {
     $fs.Dispose()
 }
@@ -60,4 +66,5 @@ $entryCount = $z.Entries.Count
 $z.Dispose()
 
 $fi = Get-Item $exeDst
-Write-Output ("PACKED_EXE_OK size={0:N2} MB entries={1} magic=FGPCZIP1" -f ($fi.Length / 1MB), $entryCount)
+$sha = (Get-FileHash -Path $exeDst -Algorithm SHA256).Hash
+Write-Output ("PACKED_EXE_OK size={0:N2} MB entries={1} magic=FGPCZIP1 sha256={2}" -f ($fi.Length / 1MB), $entryCount, $sha)

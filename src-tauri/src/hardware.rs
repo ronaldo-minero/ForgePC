@@ -215,6 +215,17 @@ fn build_recommendations(
                 asset_pattern: None,
                 url: Some("https://hyperx.com/pages/ngenuity".into()),
             }),
+            "Rapoo" => push_unique(DriverRecommendation {
+                id: "rec-rapoo-ahub".into(),
+                name: "Rapoo A HUB".into(),
+                reason: format!("Periférico detectado: {}", p.device_name),
+                category: "Periférico".into(),
+                source_type: "url_page".into(),
+                winget_id: None,
+                github_repo: None,
+                asset_pattern: None,
+                url: Some("https://www.rapoo.com/en/support/downloadcenter".into()),
+            }),
             "Elgato" => push_unique(DriverRecommendation {
                 id: "rec-elgato-streamdeck".into(),
                 name: "Elgato Stream Deck".into(),
@@ -357,6 +368,9 @@ $pnpNames = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
     Where-Object { $_.Class -in @('HIDClass','Mouse','Keyboard','AudioEndpoint','MEDIA','USB','Bluetooth') -and $_.FriendlyName } |
     Select-Object -ExpandProperty FriendlyName -Unique)
 
+$hasRapooUsb = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue |
+    Where-Object { $_.InstanceId -match 'VID_24AE' }).Count -gt 0
+
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
 @{
@@ -373,6 +387,7 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
     gpus = $gpus
     disks = $disks
     pnpNames = $pnpNames
+    hasRapooUsb = $hasRapooUsb
     isAdmin = $isAdmin
 } | ConvertTo-Json -Depth 5 -Compress
 "#;
@@ -421,6 +436,7 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
         ("LOGITECH", "Logitech", "Periférico"),
         ("RAZER", "Razer", "Periférico"),
         ("HYPERX", "HyperX", "Áudio / Periférico"),
+        ("RAPOO", "Rapoo", "Mouse / Periférico"),
         ("CORSAIR", "Corsair", "Periférico"),
         ("STEELSERIES", "SteelSeries", "Periférico"),
         ("ELGATO", "Elgato", "Streaming"),
@@ -454,6 +470,16 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
                 }
             }
         }
+    }
+
+    if data["hasRapooUsb"].as_bool().unwrap_or(false)
+        && !peripherals.iter().any(|p| p.brand == "Rapoo")
+    {
+        peripherals.push(PeripheralMatch {
+            brand: "Rapoo".to_string(),
+            device_name: "Rapoo Mouse (USB VID_24AE)".to_string(),
+            category: "Mouse / Periférico".to_string(),
+        });
     }
 
     let recommendations = build_recommendations(&cpu_vendor, &gpus, &peripherals, &motherboard_vendor);

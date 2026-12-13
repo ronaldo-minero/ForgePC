@@ -9,14 +9,20 @@ import type {
   DnsBenchResult,
   FivemCacheStatus,
   FivemGraphicsStatus,
+  FivemPluginStatus,
   GameModAction,
   HardwareInfo,
   KsGraphicStatus,
   LivePerfSnapshot,
+  MouseBatteryInfo,
+  PeripheralBatteries,
+  PluginDownloadProgress,
   PortablePaths,
   RamCleanResult,
   ReShadeConfig,
   ReShadeStatus,
+  SelfUpdateInfo,
+  SelfUpdateProgress,
   StartupItem,
   TaskLogEvent,
   TaskResult,
@@ -26,6 +32,134 @@ import type {
 
 export const isTauriEnv = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export async function getFivemPluginStatus(): Promise<FivemPluginStatus> {
+  if (!isTauriEnv()) {
+    return {
+      installed: false,
+      source: "none",
+      path: "C:\\ForgePC\\ForgePC_Data\\plugins\\fivem_pack.zip",
+      pluginsDir: "C:\\ForgePC\\ForgePC_Data\\plugins",
+      sizeMb: 0,
+      entryCount: 0,
+    };
+  }
+  return invoke<FivemPluginStatus>("get_fivem_plugin_status");
+}
+
+export async function installFivemPlugin(): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: "[Preview] Plugin FiveM instalado." };
+  }
+  return invoke<TaskResult>("install_fivem_plugin");
+}
+
+export async function importFivemPluginDialog(): Promise<TaskResult | null> {
+  if (!isTauriEnv()) return null;
+  const selected = await openDialog({
+    multiple: false,
+    filters: [{ name: "Pacote FiveM ZIP", extensions: ["zip"] }],
+    title: "Selecionar arquivo ks_graphic_v3.zip / fivem_pack.zip",
+  });
+  if (typeof selected !== "string") return null;
+  return invoke<TaskResult>("import_fivem_plugin_file", { zipPath: selected });
+}
+
+export async function uninstallFivemPlugin(): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: "[Preview] Plugin FiveM desinstalado." };
+  }
+  return invoke<TaskResult>("uninstall_fivem_plugin");
+}
+
+export async function subscribePluginDownloadProgress(
+  handler: (ev: PluginDownloadProgress) => void
+): Promise<UnlistenFn> {
+  if (!isTauriEnv()) return () => {};
+  return listen<PluginDownloadProgress>("plugin-download-progress", (e) => handler(e.payload));
+}
+
+export async function getAppVersion(): Promise<string> {
+  if (!isTauriEnv()) return "v1.0.0";
+  return invoke<string>("get_app_version");
+}
+
+export async function checkSelfUpdate(): Promise<SelfUpdateInfo> {
+  if (!isTauriEnv()) {
+    return {
+      currentVersion: "v1.0.0",
+      latestVersion: "v1.0.0",
+      updateAvailable: false,
+      releaseUrl: "https://github.com/ronaldo-minero/ForgePC/releases/latest",
+      downloadUrl: null,
+      assetSizeMb: 427,
+      notes: "",
+      statusMessage: "ForgePC v1.0.0 está atualizado.",
+      checkedOk: true,
+      usedGhCli: false,
+    };
+  }
+  return invoke<SelfUpdateInfo>("check_self_update");
+}
+
+export async function applySelfUpdate(
+  downloadUrl: string | null | undefined,
+  latestVersion: string,
+  expectedMb: number,
+  useGhCli: boolean
+): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: `[Preview] Atualizando para ${latestVersion}...` };
+  }
+  return invoke<TaskResult>("apply_self_update", {
+    downloadUrl: downloadUrl ?? null,
+    latestVersion,
+    expectedMb,
+    useGhCli,
+  });
+}
+
+export async function subscribeSelfUpdateProgress(
+  handler: (ev: SelfUpdateProgress) => void
+): Promise<UnlistenFn> {
+  if (!isTauriEnv()) return () => {};
+  return listen<SelfUpdateProgress>("self-update-progress", (e) => handler(e.payload));
+}
+
+export async function subscribeHardwareChanged(handler: () => void): Promise<UnlistenFn> {
+  if (!isTauriEnv()) return () => {};
+  return listen("hardware-changed", () => handler());
+}
+
+export async function getWindowsUsername(): Promise<string> {
+  if (!isTauriEnv()) return "Ronaldo";
+  return invoke<string>("get_windows_username");
+}
+
+export async function getPeripheralBatteries(): Promise<PeripheralBatteries> {
+  if (!isTauriEnv()) {
+    return {
+      mouse: {
+        deviceName: "Rapoo VT2",
+        brand: "Rapoo",
+        percent: 35,
+        charging: false,
+        connected: true,
+        connection: "2.4GHz",
+      },
+      headset: {
+        deviceName: "HyperX Cloud III Wireless",
+        brand: "HyperX",
+        percent: 73,
+        charging: false,
+        connected: true,
+        connection: "2.4GHz",
+      },
+      controller: null,
+    };
+  }
+  return invoke<PeripheralBatteries>("get_peripheral_batteries");
+}
 
 export async function getHardwareInfo(): Promise<HardwareInfo> {
   if (!isTauriEnv()) {
@@ -251,6 +385,18 @@ export async function upgradeWingetApp(id?: string): Promise<TaskResult> {
     return { ok: true, message: `[Preview] Atualização ${id ?? "geral"} concluída.` };
   }
   return invoke<TaskResult>("upgrade_winget_app", { id: id ?? null });
+}
+
+export async function listInstalledAiSkills(): Promise<string[]> {
+  if (!isTauriEnv()) return ["ui-ux-pro-max", "frontend-slides", "humanizer"];
+  return invoke<string[]>("list_installed_ai_skills");
+}
+
+export async function installAiSkill(skillName: string, repo: string): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: `[Preview] Skill ${skillName} instalada.` };
+  }
+  return invoke<TaskResult>("install_ai_skill", { skillName, repo });
 }
 
 export async function createRestorePoint(): Promise<TaskResult> {

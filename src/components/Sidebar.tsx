@@ -4,7 +4,9 @@ import {
   FileCode2,
   Gamepad2,
   RefreshCw,
+  Settings,
   SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import type { HardwareInfo, TabId } from "../types";
 
@@ -57,6 +59,12 @@ export function Sidebar({
       icon: FileCode2,
     },
     {
+      id: "skills",
+      label: "Skills de IA",
+      icon: Sparkles,
+      badge: 6,
+    },
+    {
       id: "tweaks",
       label: "Otimização",
       icon: SlidersHorizontal,
@@ -67,6 +75,11 @@ export function Sidebar({
       icon: RefreshCw,
       badge: upgradesCount > 0 ? upgradesCount : undefined,
       highlightBadge: upgradesCount > 0,
+    },
+    {
+      id: "settings",
+      label: "Configurações",
+      icon: Settings,
     },
   ];
 
@@ -98,15 +111,15 @@ export function Sidebar({
                   : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.035]"
               }`}
             >
-              {/* Razor-sharp white active bar */}
+              {/* Razor-sharp white active bar with soft studio glow */}
               {active && (
-                <span className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-r bg-white" />
+                <span className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-r bg-white shadow-[0_0_12px_rgba(255,255,255,0.85)]" />
               )}
 
               <div className="flex items-center gap-2.5 min-w-0">
                 <Icon
-                  className={`w-4 h-4 shrink-0 transition-colors ${
-                    active ? "text-white" : "text-zinc-500 group-hover:text-zinc-300"
+                  className={`w-4 h-4 shrink-0 transition-all duration-150 ${
+                    active ? "text-white scale-[1.03]" : "text-zinc-500 group-hover:text-zinc-200 group-hover:translate-x-[1px]"
                   }`}
                 />
                 <span className="text-[13px] font-medium tracking-[-0.01em] truncate">

@@ -1,21 +1,38 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  BatteryCharging,
+  BatteryFull,
+  BatteryLow,
+  BatteryMedium,
+  Gamepad2,
+  Headphones,
   Minus,
+  Mouse,
   ShieldAlert,
   ShieldCheck,
   Square,
   X,
+  Zap,
 } from "lucide-react";
 import { isTauriEnv, relaunchAsAdmin } from "../lib/tauriBridge";
-import type { PortablePaths } from "../types";
+import type { MouseBatteryInfo, PeripheralBatteries, PortablePaths } from "../types";
 
 interface TitleBarProps {
   isAdmin: boolean;
+  appVersion: string;
   portablePaths: PortablePaths | null;
   activeTaskLabel: string | null;
+  batteries: PeripheralBatteries;
+  onRefreshBatteries?: () => void;
 }
 
-export function TitleBar({ isAdmin, portablePaths, activeTaskLabel }: TitleBarProps) {
+export function TitleBar({
+  isAdmin,
+  appVersion,
+  activeTaskLabel,
+  batteries,
+  onRefreshBatteries,
+}: TitleBarProps) {
   const handleMin = async () => {
     if (isTauriEnv()) await getCurrentWindow().minimize();
   };
@@ -24,6 +41,53 @@ export function TitleBar({ isAdmin, portablePaths, activeTaskLabel }: TitleBarPr
   };
   const handleClose = async () => {
     if (isTauriEnv()) await getCurrentWindow().close();
+  };
+
+  const renderBatteryIcon = (info: MouseBatteryInfo) => {
+    if (!info.connected) return null;
+    if (info.charging) return <BatteryCharging className="w-3.5 h-3.5 text-white" />;
+    if (info.percent >= 70) return <BatteryFull className="w-3.5 h-3.5 text-zinc-200" />;
+    if (info.percent >= 25) return <BatteryMedium className="w-3.5 h-3.5 text-zinc-300" />;
+    return <BatteryLow className="w-3.5 h-3.5 text-white animate-pulse" />;
+  };
+
+  const renderPeripheralPill = (
+    info: MouseBatteryInfo,
+    kind: "headset" | "mouse" | "controller"
+  ) => {
+    const Icon = kind === "headset" ? Headphones : kind === "controller" ? Gamepad2 : Mouse;
+    const statusLabel = !info.connected
+      ? "Desligado / Desconectado"
+      : info.charging
+        ? `${info.percent}% (Carregando)`
+        : `${info.percent}%`;
+
+    return (
+      <button
+        onClick={() => onRefreshBatteries?.()}
+        title={`${info.deviceName} (${info.connection}) - ${statusLabel} - Clique para atualizar`}
+        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-mono-code tabular-nums transition-colors cursor-pointer ${
+          !info.connected
+            ? "bg-white/[0.025] hover:bg-white/[0.06] border-white/[0.07] text-zinc-500"
+            : info.charging
+              ? "bg-white/[0.1] hover:bg-white/[0.14] border-white/30 text-white"
+              : "bg-white/[0.05] hover:bg-white/[0.09] border-white/[0.1] text-zinc-200"
+        }`}
+      >
+        <Icon className={`w-3 h-3 ${!info.connected ? "text-zinc-600" : info.charging ? "text-white" : "text-zinc-400"}`} />
+        {renderBatteryIcon(info)}
+        {!info.connected ? (
+          <span className="text-[10px] uppercase tracking-wider text-zinc-500">Off</span>
+        ) : (
+          <span className="inline-flex items-center gap-0.5">
+            <span className={info.percent <= 20 && !info.charging ? "text-white font-semibold" : ""}>
+              {info.percent}%
+            </span>
+            {info.charging && <Zap className="w-2.5 h-2.5 text-white fill-white" />}
+          </span>
+        )}
+      </button>
+    );
   };
 
   return (
@@ -56,7 +120,7 @@ export function TitleBar({ isAdmin, portablePaths, activeTaskLabel }: TitleBarPr
           </span>
           <span className="text-zinc-700 text-xs">/</span>
           <span className="text-[11px] font-mono-code text-zinc-500 tracking-tight truncate">
-            v1.0
+            {appVersion}
           </span>
         </div>
 
@@ -70,6 +134,10 @@ export function TitleBar({ isAdmin, portablePaths, activeTaskLabel }: TitleBarPr
 
       {/* Right Status Controls */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {batteries.controller && renderPeripheralPill(batteries.controller, "controller")}
+        {batteries.headset && renderPeripheralPill(batteries.headset, "headset")}
+        {batteries.mouse && renderPeripheralPill(batteries.mouse, "mouse")}
+
         {isAdmin ? (
           <div
             title="Privilégios de Administrador ativos"

@@ -46,25 +46,30 @@
   font-family: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
 }
 
-/* Architectural dot-grid backdrop with soft top ambient light veil */
+/* Architectural dot-grid backdrop with studio ambient light veil and soft vignette */
 .bg-obsidian-grid {
   background-color: #050505;
   background-image:
-    radial-gradient(65% 42% at 50% -8%, rgba(255, 255, 255, 0.065), transparent 72%),
-    radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
-  background-size: 100% 100%, 24px 24px;
-  background-position: 0 0, 0 0;
+    radial-gradient(62% 38% at 50% -6%, rgba(255, 255, 255, 0.085), transparent 72%),
+    radial-gradient(45% 32% at 88% 108%, rgba(255, 255, 255, 0.035), transparent 70%),
+    radial-gradient(rgba(255, 255, 255, 0.058) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+  background-position: 0 0, 0 0, 0 0;
 }
 
-/* Interactive cursor-tracking spotlight card */
+/* Interactive cursor-tracking spotlight card with specular border glow */
 .mono-card {
   position: relative;
-  background: linear-gradient(180deg, rgba(18, 18, 20, 0.94) 0%, rgba(11, 11, 13, 0.98) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, rgba(19, 19, 22, 0.94) 0%, rgba(10, 10, 12, 0.98) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.085);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 1px 2px rgba(0, 0, 0, 0.6);
-  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+    inset 0 1px 0 rgba(255, 255, 255, 0.065),
+    0 2px 10px rgba(0, 0, 0, 0.55);
+  transition:
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 200ms ease,
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
   overflow: hidden;
 }
 
@@ -74,19 +79,44 @@
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 220ms ease;
+  transition: opacity 240ms ease;
   background: radial-gradient(
-    280px circle at var(--mx, 50%) var(--my, 0%),
-    rgba(255, 255, 255, 0.075),
+    320px circle at var(--mx, 50%) var(--my, 0%),
+    rgba(255, 255, 255, 0.09),
+    transparent 68%
+  );
+}
+
+.mono-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 240ms ease;
+  background: radial-gradient(
+    220px circle at var(--mx, 50%) var(--my, 0%),
+    rgba(255, 255, 255, 0.38),
     transparent 70%
   );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
 }
 
 .mono-card:hover {
   border-color: rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 8px 28px rgba(0, 0, 0, 0.65);
 }
 
-.mono-card:hover::before {
+.mono-card:hover::before,
+.mono-card:hover::after {
   opacity: 1;
 }
 
@@ -148,16 +178,18 @@
 @keyframes viewEnter {
   from {
     opacity: 0;
-    transform: translateY(7px);
+    transform: translateY(8px) scale(0.994);
+    filter: blur(2px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
+    filter: blur(0);
   }
 }
 
 .animate-view-enter {
-  animation: viewEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: viewEnter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Subtle indeterminate white shimmer bar for active background tasks */
@@ -174,10 +206,220 @@
   animation: scanShimmer 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
+/* Intro Splash Animations */
+@keyframes introDrawHex {
+  0% {
+    stroke-dashoffset: 340;
+    opacity: 0.2;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes introDrawBolt {
+  0% {
+    stroke-dashoffset: 160;
+    fill-opacity: 0;
+  }
+  70% {
+    stroke-dashoffset: 0;
+    fill-opacity: 0;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    fill-opacity: 1;
+  }
+}
+
+@keyframes introDrawRing {
+  0% {
+    stroke-dashoffset: 260;
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.45;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.22;
+  }
+}
+
+@keyframes introLineExpand {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes introTitleReveal {
+  0% {
+    opacity: 0;
+    letter-spacing: 0.34em;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    letter-spacing: 0.14em;
+    transform: translateY(0);
+  }
+}
+
+@keyframes introFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes introShimmerText {
+  0% {
+    background-position: 180% 0;
+  }
+  100% {
+    background-position: -180% 0;
+  }
+}
+
+@keyframes introGlowPulse {
+  0%, 100% {
+    opacity: 0.16;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.32;
+    transform: scale(1.04);
+  }
+}
+
+.intro-hex-path {
+  stroke-dasharray: 340;
+  stroke-dashoffset: 340;
+  animation: introDrawHex 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.intro-ring-path {
+  stroke-dasharray: 260;
+  stroke-dashoffset: 260;
+  animation: introDrawRing 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
+}
+
+.intro-bolt-path {
+  stroke-dasharray: 160;
+  stroke-dashoffset: 160;
+  animation: introDrawBolt 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.32s forwards;
+}
+
+.intro-title {
+  animation: introTitleReveal 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both;
+}
+
+.intro-line {
+  transform-origin: center;
+  animation: introLineExpand 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.55s both;
+}
+
+.intro-fade-1 {
+  animation: introFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.72s both;
+}
+
+.intro-fade-2 {
+  animation: introFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.98s both;
+}
+
+.intro-welcome-text {
+  background: linear-gradient(
+    110deg,
+    #ffffff 25%,
+    #a1a1aa 48%,
+    #ffffff 55%,
+    #ffffff 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation:
+    introFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) both,
+    introShimmerText 2.2s ease-in-out 0.25s 1 both;
+}
+
+@keyframes introCheckDraw {
+  0% {
+    stroke-dashoffset: 64;
+    opacity: 0.3;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes introOrbit {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes introStageEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.intro-check-path {
+  stroke-dasharray: 64;
+  stroke-dashoffset: 64;
+  animation: introCheckDraw 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+}
+
+.intro-orbit-slow {
+  transform-origin: 48px 48px;
+  animation: introOrbit 16s linear infinite;
+}
+
+.intro-stage-enter {
+  animation: introStageEnter 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.intro-glow {
+  animation: introGlowPulse 3.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-view-enter,
-  .animate-scan-bar {
+  .animate-scan-bar,
+  .intro-hex-path,
+  .intro-ring-path,
+  .intro-bolt-path,
+  .intro-title,
+  .intro-line,
+  .intro-fade-1,
+  .intro-fade-2,
+  .intro-welcome-text,
+  .intro-glow {
     animation: none;
+    stroke-dashoffset: 0;
   }
   .btn-mono-primary::after {
     display: none;

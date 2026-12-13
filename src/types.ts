@@ -3,8 +3,10 @@ export type TabId =
   | "apps"
   | "games"
   | "files"
+  | "skills"
   | "tweaks"
-  | "updater";
+  | "updater"
+  | "settings";
 
 export interface DiskInfo {
   drive: string;
@@ -136,6 +138,7 @@ export interface UserProfile {
   version: number;
   remoteSyncUrl?: string | null;
   customInstallDir?: string | null;
+  onboardingDone?: boolean;
   apps: AppItem[];
   games: GameGuide[];
   customFiles: CustomFileTask[];
@@ -193,6 +196,58 @@ export interface ValorantDisplayStatus {
   mode1100Hz: number;
   isFullscreenScaling: boolean;
   nvidiaDriverReady: boolean;
+}
+
+export interface FivemPluginStatus {
+  installed: boolean;
+  source: "plugin" | "embedded" | "none" | string;
+  path: string;
+  pluginsDir: string;
+  sizeMb: number;
+  entryCount: number;
+}
+
+export interface PluginDownloadProgress {
+  pluginId: string;
+  percent: number;
+  downloadedMb: number;
+  totalMb: number;
+  stage: string;
+}
+
+export interface SelfUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  downloadUrl?: string | null;
+  assetSizeMb: number;
+  notes: string;
+  statusMessage: string;
+  checkedOk: boolean;
+  usedGhCli: boolean;
+}
+
+export interface SelfUpdateProgress {
+  percent: number;
+  downloadedMb: number;
+  totalMb: number;
+  stage: string;
+}
+
+export interface MouseBatteryInfo {
+  deviceName: string;
+  brand: string;
+  percent: number;
+  charging: boolean;
+  connected: boolean;
+  connection: string;
+}
+
+export interface PeripheralBatteries {
+  mouse: MouseBatteryInfo | null;
+  headset: MouseBatteryInfo | null;
+  controller: MouseBatteryInfo | null;
 }
 
 export interface LivePerfSnapshot {

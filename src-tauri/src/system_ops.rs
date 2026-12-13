@@ -934,6 +934,8 @@ Get-ItemProperty $paths -ErrorAction SilentlyContinue |
             ("nvidia app", "nvidia-app"),
             ("nvidia broadcast", "nvidia-broadcast"),
             ("hyperx ngenuity", "hyperx-ngenuity"),
+            ("a hub", "rapoo-ahub"),
+            ("rapoo", "rapoo-ahub"),
             ("tiktok live studio", "tiktok-live"),
         ];
         for (needle, app_key) in reg_checks {
@@ -967,6 +969,9 @@ Get-ItemProperty $paths -ErrorAction SilentlyContinue |
     }
     if Path::new(r"C:\xampp\xampp-control.exe").exists() {
         ids.push("apachefriends.xampp.8.2".into());
+    }
+    if Path::new(r"C:\Program Files\A HUB").exists() {
+        ids.push("rapoo-ahub".into());
     }
 
     ids.sort();
@@ -1112,6 +1117,86 @@ pub fn upgrade_winget_package(app: &AppHandle, id: Option<&str>) -> TaskResult {
         Err(e) => {
             emit_log(app, "error", source, &e);
             TaskResult { ok: false, message: e, detail: None }
+        }
+    }
+}
+
+pub fn list_installed_ai_skills() -> Vec<String> {
+    let mut found = Vec::new();
+    let Some(home) = dirs::home_dir() else {
+        return found;
+    };
+    let roots = [
+        home.join(".agents").join("skills"),
+        home.join(".claude").join("skills"),
+        home.join(".gemini").join("skills"),
+        home.join(".codex").join("skills"),
+        home.join(".cursor").join("skills"),
+    ];
+    for root in roots {
+        if let Ok(entries) = fs::read_dir(&root) {
+            for entry in entries.flatten() {
+                if entry.path().is_dir() {
+                    if let Some(name) = entry.file_name().to_str() {
+                        found.push(name.to_lowercase());
+                    }
+                }
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+pub fn install_ai_skill_repo(app: &AppHandle, skill_name: &str, repo: &str) -> TaskResult {
+    let source = format!("Skill · {}", skill_name);
+    let clean_repo = repo.trim();
+    if clean_repo.is_empty() {
+        return TaskResult {
+            ok: false,
+            message: "Repositório da skill não informado.".into(),
+            detail: None,
+        };
+    }
+
+    emit_log(
+        app,
+        "info",
+        &source,
+        format!("Instalando skill {} via npx skills add {} -g -y...", skill_name, clean_repo),
+    );
+
+    let cmd = format!("npx -y skills add {} -g -y", clean_repo);
+    match run_streaming_command_detailed(app, &source, "cmd", &["/C", &cmd]) {
+        Ok((0, _)) => {
+            let msg = format!("Skill '{}' instalada globalmente com sucesso!", skill_name);
+            emit_log(app, "success", &source, &msg);
+            TaskResult {
+                ok: true,
+                message: msg,
+                detail: Some(clean_repo.to_string()),
+            }
+        }
+        Ok((code, _)) => {
+            let msg = format!(
+                "Falha ao instalar '{}' via npx (código {}). Verifique se o Node.js está instalado e veja o Console.",
+                skill_name, code
+            );
+            emit_log(app, "error", &source, &msg);
+            TaskResult {
+                ok: false,
+                message: msg,
+                detail: Some(format!("exit={}", code)),
+            }
+        }
+        Err(e) => {
+            emit_log(app, "error", &source, &e);
+            TaskResult {
+                ok: false,
+                message: format!("Erro ao executar npx (instale o Node.js LTS primeiro): {}", e),
+                detail: None,
+            }
         }
     }
 }

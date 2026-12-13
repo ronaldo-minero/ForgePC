@@ -3,8 +3,11 @@ import { AppsTab } from "./components/AppsTab";
 import { ConsoleDrawer } from "./components/ConsoleDrawer";
 import { FilesTab } from "./components/FilesTab";
 import { GamesTab } from "./components/GamesTab";
+import { IntroSplash } from "./components/IntroSplash";
 import { OverviewTab } from "./components/OverviewTab";
+import { SettingsTab } from "./components/SettingsTab";
 import { Sidebar } from "./components/Sidebar";
+import { SkillsTab } from "./components/SkillsTab";
 import { TitleBar } from "./components/TitleBar";
 import { TweaksTab } from "./components/TweaksTab";
 import { UpdaterTab } from "./components/UpdaterTab";
@@ -15,13 +18,17 @@ import {
   checkInstalledWinget,
   checkWingetUpgrades,
   createRestorePoint,
+  getAppVersion,
   getHardwareInfo,
+  getPeripheralBatteries,
   getPortablePaths,
+  getWindowsUsername,
   installApp,
   loadProfileJson,
   openExternalUrl,
   runTweak,
   saveProfileJson,
+  subscribeHardwareChanged,
   subscribeTaskLogs,
   upgradeWingetApp,
 } from "./lib/tauriBridge";
@@ -31,7 +38,9 @@ import type {
   GameGuide,
   GameModAction,
   HardwareInfo,
+  PeripheralBatteries,
   PortablePaths,
+  SelfUpdateInfo,
   TabId,
   TaskLogEvent,
   TweakDefinition,
@@ -46,6 +55,10 @@ interface ToastMessage {
 }
 
 export default function App() {
+  const [showIntro, setShowIntro] = useState(true);
+  const [windowsUsername, setWindowsUsername] = useState<string>("");
+  const [appVersion, setAppVersion] = useState<string>("v1.0.0");
+  const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateInfo | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [profileLoaded, setProfileLoaded] = useState(false);
@@ -53,6 +66,12 @@ export default function App() {
   const [hardware, setHardware] = useState<HardwareInfo | null>(null);
   const [loadingHardware, setLoadingHardware] = useState(true);
   const [portablePaths, setPortablePaths] = useState<PortablePaths | null>(null);
+  const [batteries, setBatteries] = useState<PeripheralBatteries>({
+    mouse: null,
+    headset: null,
+    controller: null,
+  });
+  const [installedCheckedOnce, setInstalledCheckedOnce] = useState(false);
 
   const [selectedAppIds, setSelectedAppIds] = useState<Set<string>>(new Set());
   const [installedIds, setInstalledIds] = useState<Set<string>>(new Set());
@@ -98,23 +117,30 @@ export default function App() {
     };
   }, []);
 
-  // Load portable paths, saved profile, and scan hardware on startup
-  const scanHardwareNow = useCallback(async () => {
-    setLoadingHardware(true);
-    try {
-      const info = await getHardwareInfo();
-      setHardware(info);
-      appendLocalLog(
-        "success",
-        "Hardware",
-        `PC detectado: ${info.cpuName} | ${info.gpus[0]?.name ?? "GPU"} | ${info.ramTotalGb} GB RAM`
-      );
-    } catch (e) {
-      appendLocalLog("error", "Hardware", `Falha ao ler hardware: ${String(e)}`);
-    } finally {
-      setLoadingHardware(false);
-    }
-  }, [appendLocalLog]);
+  // Load portable paths, saved profile, and scan hardware on startup (supports silent hot-plug refresh)
+  const scanHardwareNow = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoadingHardware(true);
+      try {
+        const info = await getHardwareInfo();
+        setHardware(info);
+        appendLocalLog(
+          silent ? "info" : "success",
+          "Hardware",
+          silent
+            ? `Dispositivo alterado: ${info.peripherals.length} periférico(s) · ${info.disks.length} disco(s) detectados`
+            : `PC detectado: ${info.cpuName} | ${info.gpus[0]?.name ?? "GPU"} | ${info.ramTotalGb} GB RAM`
+        );
+      } catch (e) {
+        if (!silent) {
+          appendLocalLog("error", "Hardware", `Falha ao ler hardware: ${String(e)}`);
+        }
+      } finally {
+        if (!silent) setLoadingHardware(false);
+      }
+    },
+    [appendLocalLog]
+  );
 
   const refreshInstalledWinget = useCallback(async () => {
     setCheckingInstalled(true);
@@ -126,10 +152,56 @@ export default function App() {
       appendLocalLog("warn", "Winget", `Não foi possível listar instalados: ${String(e)}`);
     } finally {
       setCheckingInstalled(false);
+      setInstalledCheckedOnce(true);
     }
   }, [appendLocalLog]);
 
+  const refreshBatteries = useCallback(async () => {
+    try {
+      const info = await getPeripheralBatteries();
+      setBatteries(info);
+    } catch {
+      // Ignore if no wireless peripheral battery endpoint is available
+    }
+  }, []);
+
   useEffect(() => {
+    refreshBatteries();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        refreshBatteries();
+      }
+    }, 35_000);
+    return () => window.clearInterval(timer);
+  }, [refreshBatteries]);
+
+  // Automatic real-time Plug & Play detection (USB / Bluetooth / Controller / Headset / Disk)
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    subscribeHardwareChanged(() => {
+      refreshBatteries();
+      scanHardwareNow(true);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [refreshBatteries, scanHardwareNow]);
+
+  useEffect(() => {
+    getAppVersion()
+      .then((v) => {
+        if (v && v.trim()) setAppVersion(v.trim());
+      })
+      .catch(() => {});
+
+    getWindowsUsername()
+      .then((name) => {
+        if (name && name.trim()) setWindowsUsername(name.trim());
+      })
+      .catch(() => {});
+
     (async () => {
       try {
         const paths = await getPortablePaths();
@@ -396,12 +468,47 @@ export default function App() {
     }
   };
 
+  const handleFinishIntro = useCallback(() => {
+    setShowIntro(false);
+  }, []);
+
+  const bootProgress =
+    15 +
+    (profileLoaded ? 25 : 0) +
+    (!loadingHardware ? 35 : 0) +
+    (installedCheckedOnce ? 25 : 0);
+
+  const bootStatusText = !profileLoaded
+    ? "Carregando perfil e configurações..."
+    : loadingHardware
+      ? "Escaneando hardware e periféricos..."
+      : !installedCheckedOnce
+        ? "Verificando aplicativos instalados..."
+        : "Tudo carregado!";
+
   return (
     <div className="h-screen w-screen flex flex-col bg-[#050505] text-zinc-100 overflow-hidden border border-white/[0.09]">
+      {showIntro && (
+        <IntroSplash
+          username={windowsUsername}
+          appVersion={appVersion}
+          bootProgress={bootProgress}
+          bootStatusText={bootStatusText}
+          needsOnboarding={profileLoaded ? !profile.onboardingDone : true}
+          onCompleteOnboarding={() => {
+            setProfile((prev) => ({ ...prev, onboardingDone: true }));
+          }}
+          onUpdateChecked={setSelfUpdateInfo}
+          onFinish={handleFinishIntro}
+        />
+      )}
       <TitleBar
         isAdmin={hardware?.isAdmin ?? false}
+        appVersion={appVersion}
         portablePaths={portablePaths}
         activeTaskLabel={activeTaskLabel}
+        batteries={batteries}
+        onRefreshBatteries={refreshBatteries}
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -419,7 +526,7 @@ export default function App() {
             <OverviewTab
               hardware={hardware}
               loadingHardware={loadingHardware}
-              onRescanHardware={scanHardwareNow}
+              onRescanHardware={() => scanHardwareNow(false)}
               onInstallApp={handleInstallSingleApp}
               onRunPreset={handleRunPreset}
               installedIds={installedIds}
@@ -484,6 +591,7 @@ export default function App() {
                 setProfile((prev) => ({ ...prev, games: nextGames }))
               }
               onRunGameAction={handleRunGameAction}
+              onOpenSettings={() => setActiveTab("settings")}
               onNotify={pushToast}
             />
           )}
@@ -498,6 +606,10 @@ export default function App() {
               }
               onNotify={pushToast}
             />
+          )}
+
+          {activeTab === "skills" && (
+            <SkillsTab isBusy={isBusy} onNotify={pushToast} />
           )}
 
           {activeTab === "tweaks" && (
@@ -515,6 +627,9 @@ export default function App() {
 
           {activeTab === "updater" && (
             <UpdaterTab
+              appVersion={appVersion}
+              selfUpdate={selfUpdateInfo}
+              onSelfUpdateInfo={setSelfUpdateInfo}
               upgrades={upgrades}
               scanning={scanningUpgrades}
               hasScanned={hasScannedUpgrades}
@@ -522,6 +637,21 @@ export default function App() {
               onScan={handleScanUpgrades}
               onUpgradeOne={handleUpgradeOne}
               onUpgradeAll={handleUpgradeAll}
+              onNotify={pushToast}
+            />
+          )}
+
+          {activeTab === "settings" && (
+            <SettingsTab
+              appVersion={appVersion}
+              portablePaths={portablePaths}
+              selfUpdate={selfUpdateInfo}
+              onSelfUpdateInfo={setSelfUpdateInfo}
+              onResetOnboarding={() => {
+                setProfile((prev) => ({ ...prev, onboardingDone: false }));
+                setShowIntro(true);
+              }}
+              onNotify={pushToast}
             />
           )}
         </main>

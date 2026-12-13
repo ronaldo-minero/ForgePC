@@ -31,6 +31,10 @@
   "bundle": {
     "active": false,
     "targets": "all",
+    "publisher": "Ronaldo Minero",
+    "copyright": "Copyright (c) 2026 Ronaldo Minero",
+    "shortDescription": "ForgePC - Hub Portatil Pos-Formatacao para Windows",
+    "longDescription": "Ferramenta portatil para pos-formatacao no Windows com deteccao de hardware, instalacao de aplicativos via winget, configuracoes de jogos e otimizacao de sistema.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

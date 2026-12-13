@@ -157,6 +157,8 @@ pub struct UserProfile {
     pub remote_sync_url: Option<String>,
     #[serde(default)]
     pub custom_install_dir: Option<String>,
+    #[serde(default)]
+    pub onboarding_done: bool,
     pub apps: Vec<AppItem>,
     pub games: Vec<GameGuide>,
     pub custom_files: Vec<CustomFileTask>,
@@ -226,6 +228,70 @@ pub struct ValorantDisplayStatus {
     pub mode_1100_hz: u32,
     pub is_fullscreen_scaling: bool,
     pub nvidia_driver_ready: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FivemPluginStatus {
+    pub installed: bool,
+    pub source: String, // "plugin" | "embedded" | "none"
+    pub path: String,
+    pub plugins_dir: String,
+    pub size_mb: f64,
+    pub entry_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginDownloadProgress {
+    pub plugin_id: String,
+    pub percent: u8,
+    pub downloaded_mb: f64,
+    pub total_mb: f64,
+    pub stage: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelfUpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub release_url: String,
+    pub download_url: Option<String>,
+    pub asset_size_mb: f64,
+    pub notes: String,
+    pub status_message: String,
+    pub checked_ok: bool,
+    pub used_gh_cli: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelfUpdateProgress {
+    pub percent: u8,
+    pub downloaded_mb: f64,
+    pub total_mb: f64,
+    pub stage: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MouseBatteryInfo {
+    pub device_name: String,
+    pub brand: String,
+    pub percent: u8,
+    pub charging: bool,
+    pub connected: bool,
+    pub connection: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeripheralBatteries {
+    pub mouse: Option<MouseBatteryInfo>,
+    pub headset: Option<MouseBatteryInfo>,
+    pub controller: Option<MouseBatteryInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
