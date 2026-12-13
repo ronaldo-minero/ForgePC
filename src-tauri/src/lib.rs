@@ -1,0 +1,586 @@
+mod display_nvidia;
+mod dns_bench;
+mod fivem_mods;
+mod fivem_reshade;
+mod hardware;
+mod models;
+mod perf_monitor;
+mod startup_manager;
+mod system_ops;
+
+use models::{
+    ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, FivemCacheStatus, FivemGraphicsStatus,
+    GameModAction, HardwareInfo, KsGraphicStatus, LivePerfSnapshot, PortablePaths, RamCleanResult,
+    ReShadeConfig, ReShadeStatus, StartupItem, TaskResult, UserProfile, ValorantDisplayStatus,
+    WingetUpgradeItem,
+};
+use std::fs;
+use tauri::AppHandle;
+
+#[tauri::command]
+async fn get_hardware_info() -> Result<HardwareInfo, String> {
+    tokio::task::spawn_blocking(hardware::scan_hardware)
+        .await
+        .map_err(|e| format!("Erro na thread de hardware: {}", e))?
+}
+
+#[tauri::command]
+fn get_portable_paths() -> Result<PortablePaths, String> {
+    system_ops::get_portable_paths()
+}
+
+#[tauri::command]
+fn load_profile_json() -> Result<Option<String>, String> {
+    let paths = system_ops::get_portable_paths()?;
+    let p = std::path::Path::new(&paths.profile_path);
+    if !p.exists() {
+        return Ok(None);
+    }
+    let content = fs::read_to_string(p).map_err(|e| format!("Erro ao ler profile.json: {}", e))?;
+    Ok(Some(content))
+}
+
+#[tauri::command]
+fn save_profile_json(profile_json: String) -> Result<String, String> {
+    // Validate JSON before saving
+    let _: UserProfile = serde_json::from_str(&profile_json)
+        .map_err(|e| format!("JSON de perfil inválido: {}", e))?;
+    let paths = system_ops::get_portable_paths()?;
+    fs::write(&paths.profile_path, profile_json)
+        .map_err(|e| format!("Erro ao salvar profile.json: {}", e))?;
+    Ok(paths.profile_path)
+}
+
+#[tauri::command]
+async fn fetch_remote_profile(url: String) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .user_agent("ForgePC/1.0")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client
+        .get(url.trim())
+        .send()
+        .await
+        .map_err(|e| format!("Erro ao baixar perfil remoto: {}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("Servidor retornou HTTP {}", resp.status()));
+    }
+    let body = resp.text().await.map_err(|e| e.to_string())?;
+    // Validate structure
+    let _: UserProfile = serde_json::from_str(&body)
+        .map_err(|e| format!("O link não contém um profile.json válido do ForgePC: {}", e))?;
+    let paths = system_ops::get_portable_paths()?;
+    fs::write(&paths.profile_path, &body).map_err(|e| e.to_string())?;
+    Ok(body)
+}
+
+#[tauri::command]
+fn export_profile_to_file(dest_path: String, profile_json: String) -> Result<(), String> {
+    fs::write(&dest_path, profile_json)
+        .map_err(|e| format!("Erro ao exportar perfil: {}", e))
+}
+
+#[tauri::command]
+fn read_text_file(path: String) -> Result<String, String> {
+    let resolved = system_ops::expand_windows_path(&path);
+    fs::read_to_string(&resolved)
+        .map_err(|e| format!("Erro ao ler {}: {}", resolved.display(), e))
+}
+
+#[tauri::command]
+fn relaunch_as_admin(app: AppHandle) -> Result<(), String> {
+    system_ops::relaunch_as_admin()?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+fn open_folder(path: String, create_if_missing: Option<bool>) -> Result<String, String> {
+    system_ops::open_path_in_explorer(&path, create_if_missing.unwrap_or(false))
+}
+
+#[tauri::command]
+fn check_path_exists(path: String) -> bool {
+    system_ops::expand_windows_path(&path).exists()
+}
+
+#[tauri::command]
+async fn check_installed_winget() -> Result<Vec<String>, String> {
+    tokio::task::spawn_blocking(system_ops::check_installed_winget_ids)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn install_app(app: AppHandle, item: AppItem, install_root: Option<String>) -> TaskResult {
+    if item.source_type == "winget" {
+        let app_clone = app.clone();
+        let item_clone = item.clone();
+        // Winget uses blocking child process streaming; run on blocking pool inside async
+        let res = tokio::task::spawn_blocking(move || {
+            let rt = tokio::runtime::Handle::current();
+            rt.block_on(system_ops::install_app_item(
+                &app_clone,
+                &item_clone,
+                install_root.as_deref(),
+            ))
+        })
+        .await;
+        res.unwrap_or_else(|e| TaskResult {
+            ok: false,
+            message: format!("Erro interno: {}", e),
+            detail: None,
+        })
+    } else {
+        system_ops::install_app_item(&app, &item, install_root.as_deref()).await
+    }
+}
+
+#[tauri::command]
+async fn apply_game_action(
+    app: AppHandle,
+    game_name: String,
+    base_game_dir: String,
+    action: GameModAction,
+) -> TaskResult {
+    system_ops::apply_game_mod_action(&app, &game_name, &base_game_dir, &action).await
+}
+
+#[tauri::command]
+async fn apply_custom_file(app: AppHandle, task: CustomFileTask) -> TaskResult {
+    system_ops::apply_custom_file_task(&app, &task).await
+}
+
+#[tauri::command]
+async fn check_winget_upgrades() -> Result<Vec<WingetUpgradeItem>, String> {
+    tokio::task::spawn_blocking(system_ops::check_winget_upgrades)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn upgrade_winget_app(app: AppHandle, id: Option<String>) -> TaskResult {
+    tokio::task::spawn_blocking(move || system_ops::upgrade_winget_package(&app, id.as_deref()))
+        .await
+        .unwrap_or_else(|e| TaskResult {
+            ok: false,
+            message: e.to_string(),
+            detail: None,
+        })
+}
+
+#[tauri::command]
+async fn create_restore_point(app: AppHandle) -> TaskResult {
+    tokio::task::spawn_blocking(move || system_ops::create_restore_point(&app))
+        .await
+        .unwrap_or_else(|e| TaskResult {
+            ok: false,
+            message: e.to_string(),
+            detail: None,
+        })
+}
+
+#[tauri::command]
+async fn run_tweak(app: AppHandle, tweak_id: String, revert: bool) -> TaskResult {
+    tokio::task::spawn_blocking(move || system_ops::apply_windows_tweak(&app, &tweak_id, revert))
+        .await
+        .unwrap_or_else(|e| TaskResult {
+            ok: false,
+            message: e.to_string(),
+            detail: None,
+        })
+}
+
+#[tauri::command]
+async fn preview_github_latest(
+    repo: String,
+    asset_pattern: Option<String>,
+) -> Result<(String, String, String), String> {
+    system_ops::resolve_github_latest(&repo, asset_pattern.as_deref()).await
+}
+
+#[tauri::command]
+fn get_fivem_graphics_status() -> FivemGraphicsStatus {
+    system_ops::get_fivem_graphics_status()
+}
+
+#[tauri::command]
+async fn apply_fivem_graphics_preset(
+    app: AppHandle,
+    preset: String,
+    gpu_name: Option<String>,
+) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        system_ops::apply_fivem_graphics_preset(&app, &preset, gpu_name.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+fn get_valorant_display_status() -> ValorantDisplayStatus {
+    display_nvidia::get_valorant_display_status()
+}
+
+#[tauri::command]
+async fn setup_nvidia_1568_and_fullscreen(app: AppHandle) -> TaskResult {
+    tokio::task::spawn_blocking(move || display_nvidia::setup_nvidia_1568_and_fullscreen(&app))
+        .await
+        .unwrap_or_else(|e| TaskResult {
+            ok: false,
+            message: e.to_string(),
+            detail: None,
+        })
+}
+
+#[tauri::command]
+async fn switch_primary_resolution(
+    app: AppHandle,
+    width: u32,
+    height: u32,
+    hz: Option<u32>,
+) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        display_nvidia::switch_primary_resolution(&app, width, height, hz)
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+fn open_nvidia_control_panel() -> Result<(), String> {
+    display_nvidia::open_nvidia_control_panel()
+}
+
+#[tauri::command]
+fn get_live_perf_snapshot() -> LivePerfSnapshot {
+    perf_monitor::get_live_perf_snapshot()
+}
+
+#[tauri::command]
+async fn optimize_ram_now(app: AppHandle, clean_temp: bool) -> RamCleanResult {
+    tokio::task::spawn_blocking(move || perf_monitor::optimize_ram_now(&app, clean_temp))
+        .await
+        .unwrap_or_else(|e| RamCleanResult {
+            ok: false,
+            before_percent: 0.0,
+            after_percent: 0.0,
+            before_used_mb: 0.0,
+            after_used_mb: 0.0,
+            freed_mb: 0.0,
+            available_mb: 0.0,
+            temp_freed_mb: 0.0,
+            message: e.to_string(),
+        })
+}
+
+#[tauri::command]
+async fn list_startup_items() -> Result<Vec<StartupItem>, String> {
+    tokio::task::spawn_blocking(startup_manager::list_startup_items)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn toggle_startup_item(
+    app: AppHandle,
+    scope: String,
+    raw_name: String,
+    enable: bool,
+) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        startup_manager::toggle_startup_item(&app, &scope, &raw_name, enable)
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn get_active_dns() -> ActiveDnsInfo {
+    tokio::task::spawn_blocking(dns_bench::get_active_dns)
+        .await
+        .unwrap_or(ActiveDnsInfo {
+            adapter: "Rede".into(),
+            servers: Vec::new(),
+        })
+}
+
+#[tauri::command]
+async fn run_dns_benchmark() -> Vec<DnsBenchResult> {
+    tokio::task::spawn_blocking(dns_bench::run_dns_benchmark)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn apply_dns_servers(
+    app: AppHandle,
+    provider_name: String,
+    primary: String,
+    secondary: String,
+) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        dns_bench::apply_dns_servers(&app, &provider_name, &primary, &secondary)
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn reset_dns_dhcp(app: AppHandle) -> TaskResult {
+    tokio::task::spawn_blocking(move || dns_bench::reset_dns_dhcp(&app))
+        .await
+        .unwrap_or_else(|e| TaskResult {
+            ok: false,
+            message: e.to_string(),
+            detail: None,
+        })
+}
+
+#[tauri::command]
+fn get_ks_graphic_status(
+    gta_override: Option<String>,
+    fivem_override: Option<String>,
+) -> KsGraphicStatus {
+    fivem_mods::get_ks_graphic_status(gta_override.as_deref(), fivem_override.as_deref())
+}
+
+#[tauri::command]
+async fn install_ks_iksi(
+    app: AppHandle,
+    gta_override: Option<String>,
+    fivem_override: Option<String>,
+) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        fivem_mods::install_ks_iksi(&app, gta_override.as_deref(), fivem_override.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn remove_ks_iksi(
+    app: AppHandle,
+    gta_override: Option<String>,
+    fivem_override: Option<String>,
+) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        fivem_mods::remove_ks_iksi(&app, gta_override.as_deref(), fivem_override.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn install_ks_iksm(app: AppHandle, fivem_override: Option<String>) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        fivem_mods::install_ks_iksm(&app, fivem_override.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn remove_ks_iksm(app: AppHandle, fivem_override: Option<String>) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        fivem_mods::remove_ks_iksm(&app, fivem_override.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn install_sound_mod(
+    app: AppHandle,
+    gta_override: Option<String>,
+    fivem_override: Option<String>,
+) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        fivem_mods::install_sound_mod(&app, gta_override.as_deref(), fivem_override.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn restore_original_sound(
+    app: AppHandle,
+    gta_override: Option<String>,
+    fivem_override: Option<String>,
+) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        fivem_mods::restore_original_sound(
+            &app,
+            gta_override.as_deref(),
+            fivem_override.as_deref(),
+        )
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn get_fivem_cache_status(fivem_override: Option<String>) -> FivemCacheStatus {
+    tokio::task::spawn_blocking(move || {
+        fivem_reshade::get_fivem_cache_status(fivem_override.as_deref())
+    })
+    .await
+    .unwrap_or(FivemCacheStatus {
+        fivem_found: false,
+        data_dir: String::new(),
+        cache_size_mb: 0.0,
+    })
+}
+
+#[tauri::command]
+async fn clean_fivem_cache(app: AppHandle, fivem_override: Option<String>) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        fivem_reshade::clean_fivem_cache(&app, fivem_override.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+fn get_reshade_status(
+    presets_dir_override: Option<String>,
+    fivem_override: Option<String>,
+) -> ReShadeStatus {
+    fivem_reshade::get_reshade_status(presets_dir_override.as_deref(), fivem_override.as_deref())
+}
+
+#[tauri::command]
+async fn install_reshade(app: AppHandle, fivem_override: Option<String>) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        fivem_reshade::install_reshade(&app, fivem_override.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn remove_reshade(app: AppHandle, fivem_override: Option<String>) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        fivem_reshade::remove_reshade(&app, fivem_override.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+fn save_reshade_config(
+    app: AppHandle,
+    config: ReShadeConfig,
+    fivem_override: Option<String>,
+) -> TaskResult {
+    fivem_reshade::save_reshade_config(&app, &config, fivem_override.as_deref())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            get_hardware_info,
+            get_portable_paths,
+            load_profile_json,
+            save_profile_json,
+            fetch_remote_profile,
+            export_profile_to_file,
+            read_text_file,
+            relaunch_as_admin,
+            open_folder,
+            check_path_exists,
+            check_installed_winget,
+            install_app,
+            apply_game_action,
+            apply_custom_file,
+            check_winget_upgrades,
+            upgrade_winget_app,
+            create_restore_point,
+            run_tweak,
+            preview_github_latest,
+            get_fivem_graphics_status,
+            apply_fivem_graphics_preset,
+            get_valorant_display_status,
+            setup_nvidia_1568_and_fullscreen,
+            switch_primary_resolution,
+            open_nvidia_control_panel,
+            get_live_perf_snapshot,
+            optimize_ram_now,
+            list_startup_items,
+            toggle_startup_item,
+            get_active_dns,
+            run_dns_benchmark,
+            apply_dns_servers,
+            reset_dns_dhcp,
+            get_ks_graphic_status,
+            install_ks_iksi,
+            remove_ks_iksi,
+            install_ks_iksm,
+            remove_ks_iksm,
+            install_sound_mod,
+            restore_original_sound,
+            get_fivem_cache_status,
+            clean_fivem_cache,
+            get_reshade_status,
+            install_reshade,
+            remove_reshade,
+            save_reshade_config
+        ])
+        .run(tauri::generate_context!())
+        .expect("Erro ao iniciar ForgePC");
+}

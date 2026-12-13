@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Frontend build output
+dist/
+*.tsbuildinfo
+
+# Rust / Tauri build artifacts
+src-tauri/target/
+src-tauri/WixTools/
+
+# Large binaries (>100 MB GitHub limit - distribute ForgePC.exe via GitHub Releases)
+ForgePC.exe
+*.exe
+src-tauri/assets/fivem/*.zip
+src-tauri/assets/fivem/*.rpf
+
+# Runtime portable data & local backups
+ForgePC_Data/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor / local env
+.vscode/
+.idea/
+.env
+.env.local

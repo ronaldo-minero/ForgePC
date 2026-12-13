@@ -1,0 +1,33 @@
+[package]
+name = "forgepc"
+version = "1.0.0"
+description = "ForgePC — Hub portátil pós-formatação com detecção de hardware, apps sempre atualizados, mods/colinhas de jogos e otimização do Windows"
+authors = ["Ronaldo"]
+edition = "2021"
+
+[lib]
+name = "forgepc_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+futures-util = "0.3"
+chrono = "0.4"
+dirs = "6"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

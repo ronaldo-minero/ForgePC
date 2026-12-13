@@ -1,0 +1,185 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background-color: #050505;
+    color: #fafafa;
+    font-family: "Segoe UI Variable Display", "Segoe UI Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  code,
+  pre {
+    user-select: text;
+  }
+}
+
+/* Razor-thin monochrome scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.font-mono-code {
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+}
+
+/* Architectural dot-grid backdrop with soft top ambient light veil */
+.bg-obsidian-grid {
+  background-color: #050505;
+  background-image:
+    radial-gradient(65% 42% at 50% -8%, rgba(255, 255, 255, 0.065), transparent 72%),
+    radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+  background-position: 0 0, 0 0;
+}
+
+/* Interactive cursor-tracking spotlight card */
+.mono-card {
+  position: relative;
+  background: linear-gradient(180deg, rgba(18, 18, 20, 0.94) 0%, rgba(11, 11, 13, 0.98) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 1px 2px rgba(0, 0, 0, 0.6);
+  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  overflow: hidden;
+}
+
+.mono-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  background: radial-gradient(
+    280px circle at var(--mx, 50%) var(--my, 0%),
+    rgba(255, 255, 255, 0.075),
+    transparent 70%
+  );
+}
+
+.mono-card:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.mono-card:hover::before {
+  opacity: 1;
+}
+
+/* High-contrast tactile white primary button with subtle sheen sweep */
+.btn-mono-primary {
+  position: relative;
+  overflow: hidden;
+  background: #fafafa;
+  color: #050505;
+  border: 1px solid #ffffff;
+  font-weight: 600;
+  transition: background-color 150ms ease, transform 120ms ease, box-shadow 180ms ease, opacity 150ms ease;
+}
+
+.btn-mono-primary::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 65%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  transform: skewX(-20deg);
+  transition: left 480ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.btn-mono-primary:hover:not(:disabled) {
+  background: #ffffff;
+  box-shadow: 0 0 22px rgba(255, 255, 255, 0.14);
+}
+
+.btn-mono-primary:hover:not(:disabled)::after {
+  left: 150%;
+}
+
+.btn-mono-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-mono-secondary {
+  background: rgba(255, 255, 255, 0.045);
+  color: #e4e4e7;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
+}
+
+.btn-mono-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+.btn-mono-secondary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Smooth entrance transition for tab views */
+@keyframes viewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-view-enter {
+  animation: viewEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Subtle indeterminate white shimmer bar for active background tasks */
+@keyframes scanShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.animate-scan-bar {
+  animation: scanShimmer 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-view-enter,
+  .animate-scan-bar {
+    animation: none;
+  }
+  .btn-mono-primary::after {
+    display: none;
+  }
+}
