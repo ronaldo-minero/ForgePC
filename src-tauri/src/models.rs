@@ -298,14 +298,26 @@ pub struct PeripheralBatteries {
 #[serde(rename_all = "camelCase")]
 pub struct LivePerfSnapshot {
     pub cpu_percent: f64,
+    pub cpu_freq_mhz: Option<u32>,
+    pub cpu_max_mhz: Option<u32>,
+    pub cpu_temp_c: Option<f64>,
+    pub uptime_secs: u64,
+    pub process_count: u32,
+    pub thread_count: u32,
     pub ram_percent: f64,
     pub ram_used_mb: f64,
     pub ram_total_mb: f64,
     pub ram_available_mb: f64,
+    pub ram_commit_used_mb: f64,
+    pub ram_commit_limit_mb: f64,
+    pub ram_cache_mb: f64,
     pub gpu_percent: Option<u32>,
     pub vram_used_mb: Option<u32>,
     pub vram_total_mb: Option<u32>,
     pub gpu_temp_c: Option<i32>,
+    pub gpu_fan_rpm: Option<u32>,
+    pub gpu_core_mhz: Option<u32>,
+    pub gpu_mem_mhz: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

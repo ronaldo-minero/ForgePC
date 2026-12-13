@@ -83,6 +83,7 @@ export function TweaksTab({
   // Live lightweight perf monitor state
   const [perf, setPerf] = useState<LivePerfSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
+  const [expandedMetric, setExpandedMetric] = useState<"ram" | "cpu" | "gpu" | null>(null);
   const [cleaningRam, setCleaningRam] = useState(false);
   const [lastClean, setLastClean] = useState<RamCleanResult | null>(null);
 
@@ -319,10 +320,18 @@ export function TweaksTab({
           </button>
         </div>
 
-        {/* 3 Real-Time Telemetry Cards: RAM / CPU / GPU */}
+        {/* 3 Real-Time Telemetry Cards: RAM / CPU / GPU (Click any card for detailed live metrics) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {/* RAM */}
-          <div className="rounded-xl bg-[#070708] border border-white/[0.09] p-4 space-y-3">
+          <button
+            type="button"
+            onClick={() => setExpandedMetric((cur) => (cur === "ram" ? null : "ram"))}
+            className={`text-left rounded-xl p-4 space-y-3 border transition-all cursor-pointer ${
+              expandedMetric === "ram"
+                ? "bg-white/[0.07] border-white/40"
+                : "bg-[#070708] border-white/[0.09] hover:border-white/25"
+            }`}
+          >
             <div className="flex items-center justify-between">
               <span className="text-[10.5px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
                 <MemoryStick className="w-3.5 h-3.5 text-zinc-400" />
@@ -346,10 +355,18 @@ export function TweaksTab({
                 {perf ? `${fmtGb(perf.ramAvailableMb)} GB livres` : ""}
               </span>
             </div>
-          </div>
+          </button>
 
           {/* CPU */}
-          <div className="rounded-xl bg-[#070708] border border-white/[0.09] p-4 space-y-3">
+          <button
+            type="button"
+            onClick={() => setExpandedMetric((cur) => (cur === "cpu" ? null : "cpu"))}
+            className={`text-left rounded-xl p-4 space-y-3 border transition-all cursor-pointer ${
+              expandedMetric === "cpu"
+                ? "bg-white/[0.07] border-white/40"
+                : "bg-[#070708] border-white/[0.09] hover:border-white/25"
+            }`}
+          >
             <div className="flex items-center justify-between">
               <span className="text-[10.5px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
                 <Cpu className="w-3.5 h-3.5 text-zinc-400" />
@@ -365,17 +382,32 @@ export function TweaksTab({
                 style={{ width: `${cpuPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-500 truncate">
+            <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-500 gap-2">
               <span className="truncate">
                 {hardware
                   ? hardware.cpuName.replace(/\(R\)|\(TM\)|Processor/gi, "").trim()
                   : "CPU Local"}
               </span>
+              <span className="text-zinc-300 shrink-0 tabular-nums">
+                {perf?.cpuTempC != null
+                  ? `${perf.cpuTempC.toFixed(0)}°C`
+                  : perf?.cpuFreqMhz
+                    ? `${(perf.cpuFreqMhz / 1000).toFixed(2)} GHz`
+                    : ""}
+              </span>
             </div>
-          </div>
+          </button>
 
           {/* GPU */}
-          <div className="rounded-xl bg-[#070708] border border-white/[0.09] p-4 space-y-3">
+          <button
+            type="button"
+            onClick={() => setExpandedMetric((cur) => (cur === "gpu" ? null : "gpu"))}
+            className={`text-left rounded-xl p-4 space-y-3 border transition-all cursor-pointer ${
+              expandedMetric === "gpu"
+                ? "bg-white/[0.07] border-white/40"
+                : "bg-[#070708] border-white/[0.09] hover:border-white/25"
+            }`}
+          >
             <div className="flex items-center justify-between">
               <span className="text-[10.5px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
                 <Monitor className="w-3.5 h-3.5 text-zinc-400" />
@@ -399,8 +431,120 @@ export function TweaksTab({
               </span>
               {perf?.gpuTempC != null && <span className="text-zinc-300">{perf.gpuTempC}°C</span>}
             </div>
-          </div>
+          </button>
         </div>
+
+        {/* Expanded Live Metrics Detail Strip when a card is clicked */}
+        {expandedMetric && perf && (
+          <div className="rounded-xl bg-[#050506] border border-white/[0.1] p-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs font-mono-code animate-view-enter">
+            {expandedMetric === "cpu" && (
+              <>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Temperatura CPU</div>
+                  <div className="text-sm text-white font-semibold mt-0.5">
+                    {perf.cpuTempC != null ? `${perf.cpuTempC.toFixed(0)}°C` : "N/D (ACPI)"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Clock Atual</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {perf.cpuFreqMhz ? `${(perf.cpuFreqMhz / 1000).toFixed(2)} GHz` : "--"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Processos</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {perf.processCount}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Threads</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {perf.threadCount}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Tempo Ligado</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {Math.floor(perf.uptimeSecs / 3600)}h {Math.floor((perf.uptimeSecs % 3600) / 60)}m
+                  </div>
+                </div>
+              </>
+            )}
+
+            {expandedMetric === "ram" && (
+              <>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Em Uso</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {fmtGb(perf.ramUsedMb)} GB ({perf.ramPercent.toFixed(1)}%)
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Disponível</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {fmtGb(perf.ramAvailableMb)} GB
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Cache Sistema</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {fmtGb(perf.ramCacheMb)} GB
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Commit Usado</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {fmtGb(perf.ramCommitUsedMb)} / {fmtGb(perf.ramCommitLimitMb)} GB
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Total Físico</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {fmtGb(perf.ramTotalMb)} GB
+                  </div>
+                </div>
+              </>
+            )}
+
+            {expandedMetric === "gpu" && (
+              <>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Temperatura GPU</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {perf.gpuTempC != null ? `${perf.gpuTempC}°C` : "--"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Clock GPU</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {perf.gpuCoreMhz ? `${perf.gpuCoreMhz} MHz` : "--"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Clock VRAM</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {perf.gpuMemMhz ? `${perf.gpuMemMhz} MHz` : "--"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">Ventoinha</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {perf.gpuFanRpm != null ? `${perf.gpuFanRpm} RPM` : "--"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500 uppercase">VRAM</div>
+                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
+                    {perf.vramUsedMb != null && perf.vramTotalMb != null
+                      ? `${fmtGb(perf.vramUsedMb)} / ${fmtGb(perf.vramTotalMb)} GB`
+                      : "--"}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
         {/* RAM Cleaner Action Row */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">

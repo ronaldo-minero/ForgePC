@@ -109,6 +109,7 @@ extern "system" {
     fn HidD_FreePreparsedData(preparsed_data: *mut c_void) -> u8;
     fn HidP_GetCaps(preparsed_data: *mut c_void, capabilities: *mut HidpCaps) -> i32;
     fn HidD_GetProductString(hid_device: isize, buffer: *mut c_void, buffer_length: u32) -> u8;
+    fn HidD_GetFeature(hid_device: isize, report_buffer: *mut u8, report_buffer_length: u32) -> u8;
 }
 
 #[link(name = "setupapi")]
@@ -356,9 +357,14 @@ fn enumerate_hid_endpoints(target_vids: &[u16]) -> Vec<HidEndpoint> {
             continue;
         }
         let path_lower = String::from_utf16_lossy(&u16_slice).to_lowercase();
-        let vid_match = target_vids
-            .iter()
-            .any(|v| path_lower.contains(&format!("vid_{:04x}", v)));
+        // Match BOTH USB ("vid_054c") AND Bluetooth HID/BLE ("vid&0002054c" / "vid&0001054c")
+        let vid_match = target_vids.iter().any(|v| {
+            let hex = format!("{:04x}", v);
+            path_lower.contains(&format!("vid_{}", hex))
+                || path_lower.contains(&format!("vid&0002{}", hex))
+                || path_lower.contains(&format!("vid&0001{}", hex))
+                || path_lower.contains(&format!("vid&{}", hex))
+        });
         if !vid_match {
             continue;
         }
@@ -1079,7 +1085,7 @@ fn probe_playstation_controller(endpoints: &[HidEndpoint]) -> Option<MouseBatter
             && matches!(e.pid, 0x0CE6 | 0x0DF2 | 0x05C4 | 0x09CC | 0x0BA0)
             && e.usage_page == 0x0001
             && e.usage == 0x0005
-            && e.in_len >= 64
+            && e.in_len >= 10
     })?;
 
     let is_ps5 = matches!(ep.pid, 0x0CE6 | 0x0DF2);
@@ -1089,10 +1095,16 @@ fn probe_playstation_controller(endpoints: &[HidEndpoint]) -> Option<MouseBatter
         _ => "DualShock 4 (PS4)",
     };
 
+    let path_str = String::from_utf16_lossy(&ep.path_w).to_lowercase();
+    let is_bluetooth_path = ep.in_len >= 78
+        || path_str.contains("00001124")
+        || path_str.contains("bth")
+        || path_str.contains("vid&0002");
+
     let h = unsafe {
         CreateFileW(
             ep.path_w.as_ptr(),
-            GENERIC_READ,
+            GENERIC_READ | GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             std::ptr::null(),
             OPEN_EXISTING,
@@ -1100,80 +1112,123 @@ fn probe_playstation_controller(endpoints: &[HidEndpoint]) -> Option<MouseBatter
             0,
         )
     };
+    let h = if h == INVALID_HANDLE_VALUE || h == 0 {
+        unsafe {
+            CreateFileW(
+                ep.path_w.as_ptr(),
+                GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED,
+                0,
+            )
+        }
+    } else {
+        h
+    };
     if h == INVALID_HANDLE_VALUE || h == 0 {
         return None;
     }
 
-    // Controllers continuously stream HID input reports while active — 350ms wait is plenty
-    let pkt = read_hid_packet_timeout(h, ep.in_len as usize, 350);
-    unsafe { close_win_handle(h) };
-    let pkt = pkt?;
-
-    if is_ps5 {
-        // DualSense USB (Report 0x01, len 64): battery byte at index 53
-        // DualSense BT  (Report 0x31, len 78): battery byte at index 54
-        let (batt_byte, conn) = if pkt[0] == 0x01 && pkt.len() > 53 {
-            (pkt[53], "Cabo USB")
-        } else if pkt[0] == 0x31 && pkt.len() > 54 {
-            (pkt[54], "Bluetooth")
-        } else {
-            return None;
-        };
-
-        let raw_level = batt_byte & 0x0F; // 0..=10
-        let state = (batt_byte >> 4) & 0x0F; // 0=discharging, 1=charging, 2=full
-        let charging = state == 1;
-        let percent = if state == 2 {
-            100
-        } else {
-            ((raw_level.min(10) * 10) + 5).min(100)
-        };
-
-        return Some(MouseBatteryInfo {
-            device_name: if !ep.product_name.is_empty() {
-                ep.product_name.clone()
-            } else {
-                default_name.into()
-            },
-            brand: "PlayStation".into(),
-            percent,
-            charging,
-            connected: true,
-            connection: conn.into(),
-        });
-    } else {
-        // DualShock 4 USB (Report 0x01, len 64): battery byte at index 30
-        // DualShock 4 BT  (Report 0x11, len 78): battery byte at index 32
-        let (batt_byte, conn) = if pkt[0] == 0x01 && pkt.len() > 30 {
-            (pkt[30], "Cabo USB")
-        } else if pkt[0] == 0x11 && pkt.len() > 32 {
-            (pkt[32], "Bluetooth")
-        } else {
-            return None;
-        };
-
-        let cable_connected = (batt_byte & 0x10) != 0;
-        let raw_level = batt_byte & 0x0F;
-        let percent = if cable_connected && raw_level >= 11 {
-            100
-        } else {
-            (raw_level.min(10) * 10).max(5).min(100)
-        };
-        let charging = cable_connected && percent < 100;
-
-        return Some(MouseBatteryInfo {
-            device_name: if !ep.product_name.is_empty() {
-                ep.product_name.clone()
-            } else {
-                default_name.into()
-            },
-            brand: "PlayStation".into(),
-            percent,
-            charging,
-            connected: true,
-            connection: conn.into(),
-        });
+    // Over Bluetooth, DualSense defaults to short 10-byte Report 0x01 without battery telemetry
+    // until Feature Report 0x05 (calibration read-only) is requested, switching it to 78-byte Report 0x31!
+    if is_ps5 && is_bluetooth_path {
+        let mut feat = [0u8; 41];
+        feat[0] = 0x05;
+        unsafe {
+            let _ = HidD_GetFeature(h, feat.as_mut_ptr(), feat.len() as u32);
+        }
+    } else if !is_ps5 && is_bluetooth_path {
+        let mut feat = [0u8; 37];
+        feat[0] = 0x02;
+        unsafe {
+            let _ = HidD_GetFeature(h, feat.as_mut_ptr(), feat.len() as u32);
+        }
     }
+
+    // Read up to 4 packets (400ms each) to skip any leftover short 0x01 frame after BT mode switch
+    let read_len = (ep.in_len as usize).max(78);
+    let mut parsed: Option<MouseBatteryInfo> = None;
+
+    for _ in 0..4 {
+        let Some(pkt) = read_hid_packet_timeout(h, read_len, 420) else {
+            break;
+        };
+
+        if is_ps5 {
+            // DualSense USB (Report 0x01, len >= 64): battery byte at index 53
+            // DualSense BT  (Report 0x31, len >= 78): battery byte at index 54
+            let (batt_byte, conn) = if pkt[0] == 0x01 && pkt.len() > 53 && !is_bluetooth_path {
+                (pkt[53], "Cabo USB")
+            } else if pkt[0] == 0x31 && pkt.len() > 54 {
+                (pkt[54], "Bluetooth")
+            } else if pkt[0] == 0x01 && pkt.len() >= 64 && pkt[53] != 0 {
+                (pkt[53], if is_bluetooth_path { "Bluetooth" } else { "Cabo USB" })
+            } else {
+                continue;
+            };
+
+            let raw_level = batt_byte & 0x0F; // 0..=10
+            let state = (batt_byte >> 4) & 0x0F; // 0=discharging, 1=charging, 2=full
+            let charging = state == 1;
+            let percent = if state == 2 {
+                100
+            } else {
+                ((raw_level.min(10) * 10) + 5).min(100)
+            };
+
+            parsed = Some(MouseBatteryInfo {
+                device_name: if !ep.product_name.is_empty() {
+                    ep.product_name.clone()
+                } else {
+                    default_name.into()
+                },
+                brand: "PlayStation".into(),
+                percent,
+                charging,
+                connected: true,
+                connection: conn.into(),
+            });
+            break;
+        } else {
+            // DualShock 4 USB (Report 0x01, len >= 64): battery byte at index 30
+            // DualShock 4 BT  (Report 0x11, len >= 78): battery byte at index 32
+            let (batt_byte, conn) = if pkt[0] == 0x01 && pkt.len() > 30 && !is_bluetooth_path {
+                (pkt[30], "Cabo USB")
+            } else if pkt[0] == 0x11 && pkt.len() > 32 {
+                (pkt[32], "Bluetooth")
+            } else {
+                continue;
+            };
+
+            let cable_connected = (batt_byte & 0x10) != 0;
+            let raw_level = batt_byte & 0x0F;
+            let percent = if cable_connected && raw_level >= 11 {
+                100
+            } else {
+                (raw_level.min(10) * 10).max(5).min(100)
+            };
+            let charging = cable_connected && percent < 100;
+
+            parsed = Some(MouseBatteryInfo {
+                device_name: if !ep.product_name.is_empty() {
+                    ep.product_name.clone()
+                } else {
+                    default_name.into()
+                },
+                brand: "PlayStation".into(),
+                percent,
+                charging,
+                connected: true,
+                connection: conn.into(),
+            });
+            break;
+        }
+    }
+
+    unsafe { close_win_handle(h) };
+    parsed
 }
 
 /// Controller 2: Xbox Wireless / Wired Controllers via native Windows XInput (xinput1_4.dll)

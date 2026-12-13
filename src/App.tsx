@@ -171,8 +171,17 @@ export default function App() {
       if (document.visibilityState === "visible") {
         refreshBatteries();
       }
-    }, 35_000);
-    return () => window.clearInterval(timer);
+    }, 12_000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        refreshBatteries();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [refreshBatteries]);
 
   // Automatic real-time Plug & Play detection (USB / Bluetooth / Controller / Headset / Disk)

@@ -252,14 +252,26 @@ export interface PeripheralBatteries {
 
 export interface LivePerfSnapshot {
   cpuPercent: number;
+  cpuFreqMhz?: number | null;
+  cpuMaxMhz?: number | null;
+  cpuTempC?: number | null;
+  uptimeSecs: number;
+  processCount: number;
+  threadCount: number;
   ramPercent: number;
   ramUsedMb: number;
   ramTotalMb: number;
   ramAvailableMb: number;
+  ramCommitUsedMb: number;
+  ramCommitLimitMb: number;
+  ramCacheMb: number;
   gpuPercent?: number | null;
   vramUsedMb?: number | null;
   vramTotalMb?: number | null;
   gpuTempC?: number | null;
+  gpuFanRpm?: number | null;
+  gpuCoreMhz?: number | null;
+  gpuMemMhz?: number | null;
 }
 
 export interface RamCleanResult {

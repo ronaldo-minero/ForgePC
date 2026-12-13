@@ -511,14 +511,26 @@ export async function getLivePerfSnapshot(): Promise<LivePerfSnapshot> {
   if (!isTauriEnv()) {
     return {
       cpuPercent: 14.2,
+      cpuFreqMhz: 3500,
+      cpuMaxMhz: 4400,
+      cpuTempC: 54.0,
+      uptimeSecs: 7420,
+      processCount: 192,
+      threadCount: 2840,
       ramPercent: 52.4,
       ramUsedMb: 8540,
       ramTotalMb: 16280,
       ramAvailableMb: 7740,
+      ramCommitUsedMb: 11200,
+      ramCommitLimitMb: 24576,
+      ramCacheMb: 3420,
       gpuPercent: 6,
       vramUsedMb: 1820,
       vramTotalMb: 8188,
       gpuTempC: 48,
+      gpuFanRpm: 1250,
+      gpuCoreMhz: 1830,
+      gpuMemMhz: 8500,
     };
   }
   return invoke<LivePerfSnapshot>("get_live_perf_snapshot");

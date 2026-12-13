@@ -1,6 +1,9 @@
 import {
+  Activity,
   ArrowUpRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   Download,
   ExternalLink,
@@ -8,11 +11,13 @@ import {
   MemoryStick,
   Monitor,
   RefreshCw,
+  Thermometer,
   Usb,
+  X,
 } from "lucide-react";
-import { useMemo } from "react";
-import { openExternalUrl } from "../lib/tauriBridge";
-import type { AppItem, DriverRecommendation, HardwareInfo } from "../types";
+import { useEffect, useMemo, useState } from "react";
+import { getLivePerfSnapshot, openExternalUrl } from "../lib/tauriBridge";
+import type { AppItem, DriverRecommendation, HardwareInfo, LivePerfSnapshot } from "../types";
 import { SpotlightCard } from "./SpotlightCard";
 
 interface OverviewTabProps {
@@ -25,6 +30,12 @@ interface OverviewTabProps {
   isBusy: boolean;
 }
 
+function fmtUptime(secs: number): string {
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
 export function OverviewTab({
   hardware,
   loadingHardware,
@@ -34,6 +45,34 @@ export function OverviewTab({
   installedIds,
   isBusy,
 }: OverviewTabProps) {
+  const [selectedMetric, setSelectedMetric] = useState<"cpu" | "gpu" | "ram" | "disks" | null>(null);
+  const [livePerf, setLivePerf] = useState<LivePerfSnapshot | null>(null);
+
+  useEffect(() => {
+    if (!selectedMetric || selectedMetric === "disks") return;
+    let active = true;
+    const sample = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const snap = await getLivePerfSnapshot();
+        if (active) setLivePerf(snap);
+      } catch {
+        // ignore
+      }
+    };
+    sample();
+    const warm = window.setTimeout(sample, 450);
+    const id = window.setInterval(sample, 2000);
+    return () => {
+      active = false;
+      window.clearTimeout(warm);
+      window.clearInterval(id);
+    };
+  }, [selectedMetric]);
+
+  const toggleMetric = (kind: "cpu" | "gpu" | "ram" | "disks") => {
+    setSelectedMetric((cur) => (cur === kind ? null : kind));
+  };
   // Deduplicate noisy USB audio/HID endpoints by brand so the bar stays razor-clean
   const groupedPeripherals = useMemo(() => {
     if (!hardware) return [];
@@ -105,7 +144,11 @@ export function OverviewTab({
       ) : hardware ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
           {/* CPU */}
-          <SpotlightCard className="rounded-xl p-4 flex flex-col justify-between gap-4">
+          <SpotlightCard
+            active={selectedMetric === "cpu"}
+            onClick={() => toggleMetric("cpu")}
+            className="rounded-xl p-4 flex flex-col justify-between gap-4 cursor-pointer"
+          >
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
                 <Cpu className="w-3.5 h-3.5 text-zinc-400" />
@@ -119,14 +162,21 @@ export function OverviewTab({
               <div className="text-[14px] font-semibold tracking-[-0.015em] text-white leading-snug line-clamp-2">
                 {hardware.cpuName}
               </div>
-              <div className="text-[11.5px] font-mono-code text-zinc-500 mt-1.5 tabular-nums">
-                {hardware.cpuCores}C / {hardware.cpuThreads}T
+              <div className="text-[11.5px] font-mono-code text-zinc-500 mt-1.5 tabular-nums flex items-center justify-between">
+                <span>{hardware.cpuCores}C / {hardware.cpuThreads}T</span>
+                <span className="text-[10px] text-zinc-600 inline-flex items-center gap-0.5">
+                  métricas {selectedMetric === "cpu" ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                </span>
               </div>
             </div>
           </SpotlightCard>
 
           {/* GPU */}
-          <SpotlightCard className="rounded-xl p-4 flex flex-col justify-between gap-4">
+          <SpotlightCard
+            active={selectedMetric === "gpu"}
+            onClick={() => toggleMetric("gpu")}
+            className="rounded-xl p-4 flex flex-col justify-between gap-4 cursor-pointer"
+          >
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
                 <Monitor className="w-3.5 h-3.5 text-zinc-400" />
@@ -140,14 +190,21 @@ export function OverviewTab({
               <div className="text-[14px] font-semibold tracking-[-0.015em] text-white leading-snug line-clamp-2">
                 {hardware.gpus[0]?.name ?? "Não identificada"}
               </div>
-              <div className="text-[11px] font-mono-code text-zinc-500 mt-1.5 truncate tabular-nums">
-                DRV {hardware.gpus[0]?.driverVersion ?? "N/A"}
+              <div className="text-[11px] font-mono-code text-zinc-500 mt-1.5 tabular-nums flex items-center justify-between gap-2">
+                <span className="truncate">DRV {hardware.gpus[0]?.driverVersion ?? "N/A"}</span>
+                <span className="text-[10px] text-zinc-600 shrink-0 inline-flex items-center gap-0.5">
+                  métricas {selectedMetric === "gpu" ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                </span>
               </div>
             </div>
           </SpotlightCard>
 
           {/* Motherboard & RAM */}
-          <SpotlightCard className="rounded-xl p-4 flex flex-col justify-between gap-4">
+          <SpotlightCard
+            active={selectedMetric === "ram"}
+            onClick={() => toggleMetric("ram")}
+            className="rounded-xl p-4 flex flex-col justify-between gap-4 cursor-pointer"
+          >
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
                 <MemoryStick className="w-3.5 h-3.5 text-zinc-400" />
@@ -161,14 +218,21 @@ export function OverviewTab({
               <div className="text-[14px] font-semibold tracking-[-0.015em] text-white truncate">
                 {hardware.motherboardModel}
               </div>
-              <div className="text-[11.5px] text-zinc-500 mt-1.5 truncate" title={hardware.motherboardVendor}>
-                {hardware.motherboardVendor}
+              <div className="text-[11.5px] text-zinc-500 mt-1.5 flex items-center justify-between gap-2">
+                <span className="truncate" title={hardware.motherboardVendor}>{hardware.motherboardVendor}</span>
+                <span className="text-[10px] font-mono-code text-zinc-600 shrink-0 inline-flex items-center gap-0.5">
+                  métricas {selectedMetric === "ram" ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                </span>
               </div>
             </div>
           </SpotlightCard>
 
           {/* Storage */}
-          <SpotlightCard className="rounded-xl p-4 flex flex-col justify-between gap-3">
+          <SpotlightCard
+            active={selectedMetric === "disks"}
+            onClick={() => toggleMetric("disks")}
+            className="rounded-xl p-4 flex flex-col justify-between gap-3 cursor-pointer"
+          >
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
                 <HardDrive className="w-3.5 h-3.5 text-zinc-400" />
@@ -203,6 +267,192 @@ export function OverviewTab({
           </SpotlightCard>
         </div>
       ) : null}
+
+      {/* Expanded Live Metrics Panel when user clicks CPU / GPU / RAM / Discos */}
+      {hardware && selectedMetric && (
+        <SpotlightCard active className="rounded-xl p-4 space-y-3 animate-view-enter">
+          <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] pb-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-white">
+              <Activity className="w-3.5 h-3.5 text-white" />
+              <span>
+                {selectedMetric === "cpu"
+                  ? `Métricas Ao Vivo · ${hardware.cpuName}`
+                  : selectedMetric === "gpu"
+                    ? `Métricas Ao Vivo · ${hardware.gpus[0]?.name ?? "GPU"}`
+                    : selectedMetric === "ram"
+                      ? `Métricas Ao Vivo · Memória RAM (${hardware.ramTotalGb} GB)`
+                      : "Detalhes de Armazenamento"}
+              </span>
+              {selectedMetric !== "disks" && (
+                <span className="px-1.5 py-0.5 rounded bg-white/[0.07] text-[9.5px] font-mono-code text-zinc-300">
+                  2s
+                </span>
+              )}
+            </div>
+            <button
+              onClick={() => setSelectedMetric(null)}
+              className="p-1 rounded-md text-zinc-500 hover:text-white hover:bg-white/[0.08] cursor-pointer"
+              title="Fechar métricas"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {selectedMetric === "cpu" && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Uso CPU</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf ? `${livePerf.cpuPercent.toFixed(1)}%` : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase flex items-center gap-1">
+                  <Thermometer className="w-3 h-3" /> Temperatura
+                </div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf?.cpuTempC != null ? `${livePerf.cpuTempC.toFixed(0)}°C` : "N/D"}
+                </div>
+                {livePerf && livePerf.cpuTempC == null && (
+                  <div className="text-[9.5px] text-zinc-500 mt-0.5">Sensor ACPI restrito</div>
+                )}
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Clock</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf?.cpuFreqMhz ? `${(livePerf.cpuFreqMhz / 1000).toFixed(2)} GHz` : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Núcleos</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {hardware.cpuCores}C / {hardware.cpuThreads}T
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Processos</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf ? livePerf.processCount : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Tempo Ligado</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf ? fmtUptime(livePerf.uptimeSecs) : "--"}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {selectedMetric === "gpu" && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Uso GPU</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf?.gpuPercent != null ? `${livePerf.gpuPercent}%` : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase flex items-center gap-1">
+                  <Thermometer className="w-3 h-3" /> Temperatura
+                </div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf?.gpuTempC != null ? `${livePerf.gpuTempC}°C` : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">VRAM Usada</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf?.vramUsedMb != null && livePerf?.vramTotalMb != null
+                    ? `${(livePerf.vramUsedMb / 1024).toFixed(1)}/${(livePerf.vramTotalMb / 1024).toFixed(0)} GB`
+                    : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Clock GPU</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf?.gpuCoreMhz ? `${livePerf.gpuCoreMhz} MHz` : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Clock VRAM</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf?.gpuMemMhz ? `${livePerf.gpuMemMhz} MHz` : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Ventoinha</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf?.gpuFanRpm != null ? `${livePerf.gpuFanRpm} RPM` : "--"}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {selectedMetric === "ram" && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Em Uso</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf ? `${(livePerf.ramUsedMb / 1024).toFixed(1)} GB (${livePerf.ramPercent.toFixed(0)}%)` : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Disponível</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf ? `${(livePerf.ramAvailableMb / 1024).toFixed(1)} GB` : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Cache Sistema</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf ? `${(livePerf.ramCacheMb / 1024).toFixed(1)} GB` : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Commit</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf
+                    ? `${(livePerf.ramCommitUsedMb / 1024).toFixed(1)}/${(livePerf.ramCommitLimitMb / 1024).toFixed(0)} GB`
+                    : "--"}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#060607] border border-white/[0.07] p-2.5">
+                <div className="text-[10px] font-mono-code text-zinc-500 uppercase">Threads</div>
+                <div className="text-base font-semibold font-mono-code text-white tabular-nums mt-0.5">
+                  {livePerf ? livePerf.threadCount : "--"}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {selectedMetric === "disks" && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {hardware.disks.map((d) => {
+                const usedGb = Math.max(0, d.totalGb - d.freeGb);
+                const usedPct = d.totalGb > 0 ? Math.round((usedGb / d.totalGb) * 100) : 0;
+                return (
+                  <div key={d.drive} className="rounded-lg bg-[#060607] border border-white/[0.07] p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-mono-code">
+                      <span className="text-white font-semibold">
+                        {d.drive} <span className="text-zinc-500 font-normal">({d.label})</span>
+                      </span>
+                      <span className="text-zinc-300 tabular-nums">{usedPct}% usado</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                      <div className="h-full bg-white rounded-full" style={{ width: `${Math.min(100, usedPct)}%` }} />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-500 tabular-nums">
+                      <span>Usado: {usedGb.toFixed(1)} GB</span>
+                      <span>Livre: {d.freeGb.toFixed(1)} / {d.totalGb.toFixed(1)} GB</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </SpotlightCard>
+      )}
 
       {/* Clean Deduplicated Peripherals Strip */}
       {groupedPeripherals.length > 0 && (

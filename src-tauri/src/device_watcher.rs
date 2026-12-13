@@ -97,6 +97,13 @@ fn schedule_debounced_emit() {
         DEBOUNCE_PENDING.store(false, Ordering::SeqCst);
         if let Some(app) = WATCHER_APP.get() {
             let _ = app.emit("hardware-changed", ());
+            // Second emit after 2.8s so Bluetooth controllers (like DualSense) that take
+            // a moment to finish HID enumeration after powering on are always caught automatically!
+            let app2 = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(2800));
+                let _ = app2.emit("hardware-changed", ());
+            });
         }
     });
 }

@@ -2,7 +2,10 @@ use crate::models::{LivePerfSnapshot, RamCleanResult};
 use crate::system_ops::emit_log;
 use std::ffi::{c_char, c_void, CString};
 use std::fs;
+use std::os::windows::process::CommandExt;
+use std::process::Command;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Instant};
 use tauri::AppHandle;
 
 // ---- Win32 Kernel32 / Advapi32 / Ntdll FFI ----
@@ -93,6 +96,54 @@ extern "system" {
     ) -> i32;
     fn LoadLibraryA(lp_lib_file_name: *const c_char) -> *mut c_void;
     fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const c_char) -> *mut c_void;
+    fn GetTickCount64() -> u64;
+    fn GetActiveProcessorCount(group_number: u16) -> u32;
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct ProcessorPowerInformation {
+    number: u32,
+    max_mhz: u32,
+    current_mhz: u32,
+    mhz_limit: u32,
+    max_idle_state: u32,
+    current_idle_state: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct PerformanceInformation {
+    cb: u32,
+    commit_total: usize,
+    commit_limit: usize,
+    commit_peak: usize,
+    physical_total: usize,
+    physical_available: usize,
+    system_cache: usize,
+    kernel_total: usize,
+    kernel_paged: usize,
+    kernel_nonpaged: usize,
+    page_size: usize,
+    handle_count: u32,
+    process_count: u32,
+    thread_count: u32,
+}
+
+#[link(name = "powrprof")]
+extern "system" {
+    fn CallNtPowerInformation(
+        information_level: i32,
+        input_buffer: *const c_void,
+        input_buffer_length: u32,
+        output_buffer: *mut c_void,
+        output_buffer_length: u32,
+    ) -> i32;
+}
+
+#[link(name = "psapi")]
+extern "system" {
+    fn GetPerformanceInfo(p_performance_information: *mut PerformanceInformation, cb: u32) -> i32;
 }
 
 #[link(name = "advapi32")]
@@ -185,12 +236,16 @@ type NvEnumGpusFn = unsafe extern "C" fn(*mut *mut c_void, *mut u32) -> i32;
 type NvGetPstatesFn = unsafe extern "C" fn(*mut c_void, *mut u8) -> i32;
 type NvGetMemFn = unsafe extern "C" fn(*mut c_void, *mut u8) -> i32;
 type NvGetThermFn = unsafe extern "C" fn(*mut c_void, u32, *mut u8) -> i32;
+type NvGetTachFn = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
+type NvGetClocksFn = unsafe extern "C" fn(*mut c_void, *mut u8) -> i32;
 
 struct NvTelemetry {
     gpu_handle: usize,
     get_pstates: NvGetPstatesFn,
     get_mem: NvGetMemFn,
     get_therm: NvGetThermFn,
+    get_tach: Option<NvGetTachFn>,
+    get_clocks: Option<NvGetClocksFn>,
 }
 
 static NV_TELEMETRY: OnceLock<Option<NvTelemetry>> = OnceLock::new();
@@ -213,6 +268,8 @@ fn init_nv_telemetry() -> Option<NvTelemetry> {
     let p_ps = unsafe { qi(0x60DED2ED) };
     let p_mem = unsafe { qi(0x07F9B368) };
     let p_th = unsafe { qi(0xE3640A56) };
+    let p_tach = unsafe { qi(0x5F608315) };
+    let p_clk = unsafe { qi(0xDCB616C3) };
 
     if p_init.is_null() || p_enum.is_null() || p_ps.is_null() || p_mem.is_null() || p_th.is_null() {
         return None;
@@ -235,12 +292,30 @@ fn init_nv_telemetry() -> Option<NvTelemetry> {
         get_pstates: unsafe { std::mem::transmute(p_ps) },
         get_mem: unsafe { std::mem::transmute(p_mem) },
         get_therm: unsafe { std::mem::transmute(p_th) },
+        get_tach: if p_tach.is_null() {
+            None
+        } else {
+            Some(unsafe { std::mem::transmute(p_tach) })
+        },
+        get_clocks: if p_clk.is_null() {
+            None
+        } else {
+            Some(unsafe { std::mem::transmute(p_clk) })
+        },
     })
 }
 
-fn sample_gpu_nvapi() -> (Option<u32>, Option<u32>, Option<u32>, Option<i32>) {
+fn sample_gpu_nvapi() -> (
+    Option<u32>,
+    Option<u32>,
+    Option<u32>,
+    Option<i32>,
+    Option<u32>,
+    Option<u32>,
+    Option<u32>,
+) {
     let Some(nv) = NV_TELEMETRY.get_or_init(init_nv_telemetry).as_ref() else {
-        return (None, None, None, None);
+        return (None, None, None, None, None, None, None);
     };
     let h_gpu = nv.gpu_handle as *mut c_void;
 
@@ -284,24 +359,189 @@ fn sample_gpu_nvapi() -> (Option<u32>, Option<u32>, Option<u32>, Option<i32>) {
         None
     };
 
-    (gpu_util, vram_used_mb, vram_total_mb, gpu_temp)
+    // 4. Fan RPM (NvAPI_GPU_GetTachReading)
+    let gpu_fan_rpm = nv.get_tach.and_then(|f| {
+        let mut rpm: u32 = 0;
+        if unsafe { f(h_gpu, &mut rpm) } == 0 && rpm < 15_000 {
+            Some(rpm)
+        } else {
+            None
+        }
+    });
+
+    // 5. GPU Core & Memory Clocks (NV_GPU_CLOCK_FREQUENCIES_V2: 264 bytes, version = 264 | (2<<16))
+    // Layout: u32 version (0..4), u32 ClockType (4..8: 0 = CURRENT), domain[32] of { u32 bIsPresent, u32 frequency_kHz }
+    // Domain 0 = Graphics (offset 8..16), Domain 4 = Memory (offset 8 + 4*8 = 40..48)
+    let (gpu_core_mhz, gpu_mem_mhz) = nv
+        .get_clocks
+        .map(|f| {
+            let mut clk_buf = [0u8; 264];
+            let ver = (264u32 | (2u32 << 16)).to_le_bytes();
+            clk_buf[0..4].copy_from_slice(&ver);
+            if unsafe { f(h_gpu, clk_buf.as_mut_ptr()) } == 0 {
+                let g_present = u32::from_le_bytes([clk_buf[8], clk_buf[9], clk_buf[10], clk_buf[11]]) & 1;
+                let g_khz = u32::from_le_bytes([clk_buf[12], clk_buf[13], clk_buf[14], clk_buf[15]]);
+                let m_present = u32::from_le_bytes([clk_buf[40], clk_buf[41], clk_buf[42], clk_buf[43]]) & 1;
+                let m_khz = u32::from_le_bytes([clk_buf[44], clk_buf[45], clk_buf[46], clk_buf[47]]);
+                let core = if g_present == 1 && g_khz > 0 { Some(g_khz / 1000) } else { None };
+                let mem = if m_present == 1 && m_khz > 0 { Some(m_khz / 1000) } else { None };
+                (core, mem)
+            } else {
+                (None, None)
+            }
+        })
+        .unwrap_or((None, None));
+
+    (
+        gpu_util,
+        vram_used_mb,
+        vram_total_mb,
+        gpu_temp,
+        gpu_fan_rpm,
+        gpu_core_mhz,
+        gpu_mem_mhz,
+    )
+}
+
+fn read_cpu_clock_mhz() -> (Option<u32>, Option<u32>) {
+    let count = unsafe { GetActiveProcessorCount(0xFFFF) }.clamp(1, 256) as usize;
+    let mut infos = vec![ProcessorPowerInformation::default(); count];
+    let bytes = (infos.len() * std::mem::size_of::<ProcessorPowerInformation>()) as u32;
+    // InformationLevel 11 = ProcessorInformation
+    let rc = unsafe {
+        CallNtPowerInformation(
+            11,
+            std::ptr::null(),
+            0,
+            infos.as_mut_ptr() as *mut c_void,
+            bytes,
+        )
+    };
+    if rc != 0 || infos.is_empty() {
+        return (None, None);
+    }
+    let cur = infos.iter().map(|i| i.current_mhz).max().filter(|&v| v > 0);
+    let max = infos.iter().map(|i| i.max_mhz).max().filter(|&v| v > 0);
+    (cur, max)
+}
+
+fn read_perf_counters() -> (u32, u32, f64, f64, f64) {
+    let mut pi: PerformanceInformation = unsafe { std::mem::zeroed() };
+    pi.cb = std::mem::size_of::<PerformanceInformation>() as u32;
+    if unsafe { GetPerformanceInfo(&mut pi, pi.cb) } == 0 || pi.page_size == 0 {
+        return (0, 0, 0.0, 0.0, 0.0);
+    }
+    let page_mb = pi.page_size as f64 / 1_048_576.0;
+    let commit_used_mb = (pi.commit_total as f64 * page_mb).round();
+    let commit_limit_mb = (pi.commit_limit as f64 * page_mb).round();
+    let cache_mb = (pi.system_cache as f64 * page_mb).round();
+    (
+        pi.process_count,
+        pi.thread_count,
+        commit_used_mb,
+        commit_limit_mb,
+        cache_mb,
+    )
+}
+
+struct CpuTempCache {
+    value: Option<f64>,
+    last_checked: Option<Instant>,
+}
+
+static CPU_TEMP_CACHE: OnceLock<Mutex<CpuTempCache>> = OnceLock::new();
+
+fn sample_cpu_temp_cached() -> Option<f64> {
+    let mutex = CPU_TEMP_CACHE.get_or_init(|| {
+        Mutex::new(CpuTempCache {
+            value: None,
+            last_checked: None,
+        })
+    });
+    if let Ok(mut guard) = mutex.lock() {
+        if let Some(t) = guard.last_checked {
+            if t.elapsed().as_secs() < 12 {
+                return guard.value;
+            }
+        }
+        guard.last_checked = Some(Instant::now());
+        // Spawn background refresh so get_live_perf_snapshot() stays <1ms and never blocks!
+        std::thread::spawn(move || {
+            let script = r#"
+$t = $null
+foreach ($ns in @('root/LibreHardwareMonitor','root/OpenHardwareMonitor')) {
+  try {
+    $s = Get-CimInstance -Namespace $ns -ClassName Sensor -ErrorAction Stop | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -match 'CPU|Package|Tctl|Core' } | Select-Object -First 1
+    if ($s -and $s.Value -gt 22 -and $s.Value -lt 115) { $t = [math]::Round([double]$s.Value, 1); break }
+  } catch {}
+}
+if ($null -eq $t) {
+  try {
+    $z = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | ForEach-Object { [math]::Round(($_.CurrentTemperature / 10) - 273.15, 1) } | Where-Object { $_ -gt 22 -and $_ -lt 115 } | Sort-Object -Descending | Select-Object -First 1
+    if ($z) { $t = $z }
+  } catch {}
+}
+if ($null -ne $t) { Write-Output $t }
+"#;
+            let out = Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+                .creation_flags(0x08000000)
+                .output();
+            if let Ok(o) = out {
+                let s = String::from_utf8_lossy(&o.stdout).trim().replace(',', ".");
+                let parsed = s.parse::<f64>().ok().filter(|&v| v > 22.0 && v < 115.0);
+                if let Some(m) = CPU_TEMP_CACHE.get() {
+                    if let Ok(mut g) = m.lock() {
+                        g.value = parsed;
+                    }
+                }
+            }
+        });
+        return guard.value;
+    }
+    None
 }
 
 pub fn get_live_perf_snapshot() -> LivePerfSnapshot {
     let cpu_percent = sample_cpu_percent();
+    let (cpu_freq_mhz, cpu_max_mhz) = read_cpu_clock_mhz();
+    let cpu_temp_c = sample_cpu_temp_cached();
+    let uptime_secs = unsafe { GetTickCount64() } / 1000;
+    let (process_count, thread_count, ram_commit_used_mb, ram_commit_limit_mb, ram_cache_mb) =
+        read_perf_counters();
     let (ram_percent, ram_used_mb, ram_total_mb, ram_available_mb) = read_ram_mb();
-    let (gpu_percent, vram_used_mb, vram_total_mb, gpu_temp_c) = sample_gpu_nvapi();
-
-    LivePerfSnapshot {
-        cpu_percent,
-        ram_percent,
-        ram_used_mb,
-        ram_total_mb,
-        ram_available_mb,
+    let (
         gpu_percent,
         vram_used_mb,
         vram_total_mb,
         gpu_temp_c,
+        gpu_fan_rpm,
+        gpu_core_mhz,
+        gpu_mem_mhz,
+    ) = sample_gpu_nvapi();
+
+    LivePerfSnapshot {
+        cpu_percent,
+        cpu_freq_mhz,
+        cpu_max_mhz,
+        cpu_temp_c,
+        uptime_secs,
+        process_count,
+        thread_count,
+        ram_percent,
+        ram_used_mb,
+        ram_total_mb,
+        ram_available_mb,
+        ram_commit_used_mb,
+        ram_commit_limit_mb,
+        ram_cache_mb,
+        gpu_percent,
+        vram_used_mb,
+        vram_total_mb,
+        gpu_temp_c,
+        gpu_fan_rpm,
+        gpu_core_mhz,
+        gpu_mem_mhz,
     }
 }
 
