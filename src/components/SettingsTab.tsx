@@ -2,16 +2,13 @@ import {
   Check,
   Download,
   FolderOpen,
-  HardDrive,
   Package,
   RefreshCw,
-  RotateCcw,
   Trash2,
   Upload,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
-  checkSelfUpdate,
   getFivemPluginStatus,
   importFivemPluginDialog,
   installFivemPlugin,
@@ -19,38 +16,19 @@ import {
   subscribePluginDownloadProgress,
   uninstallFivemPlugin,
 } from "../lib/tauriBridge";
-import type {
-  FivemPluginStatus,
-  PluginDownloadProgress,
-  PortablePaths,
-  SelfUpdateInfo,
-} from "../types";
+import type { FivemPluginStatus, PluginDownloadProgress } from "../types";
 import { SpotlightCard } from "./SpotlightCard";
 
 interface SettingsTabProps {
-  appVersion: string;
-  portablePaths: PortablePaths | null;
-  selfUpdate: SelfUpdateInfo | null;
-  onSelfUpdateInfo: (info: SelfUpdateInfo) => void;
-  onResetOnboarding: () => void;
   onPluginChanged?: () => void;
   onNotify?: (kind: "success" | "error" | "info", text: string) => void;
 }
 
-export function SettingsTab({
-  appVersion,
-  portablePaths,
-  selfUpdate,
-  onSelfUpdateInfo,
-  onResetOnboarding,
-  onPluginChanged,
-  onNotify,
-}: SettingsTabProps) {
+export function SettingsTab({ onPluginChanged, onNotify }: SettingsTabProps) {
   const [pluginStatus, setPluginStatus] = useState<FivemPluginStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [busyPlugin, setBusyPlugin] = useState<"install" | "import" | "uninstall" | null>(null);
   const [dlProgress, setDlProgress] = useState<PluginDownloadProgress | null>(null);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true);
@@ -117,17 +95,6 @@ export function SettingsTab({
       onPluginChanged?.();
     } finally {
       setBusyPlugin(null);
-    }
-  };
-
-  const handleCheckUpdate = async () => {
-    setCheckingUpdate(true);
-    try {
-      const info = await checkSelfUpdate();
-      onSelfUpdateInfo(info);
-      onNotify?.(info.updateAvailable ? "info" : "success", info.statusMessage);
-    } finally {
-      setCheckingUpdate(false);
     }
   };
 
@@ -310,78 +277,6 @@ export function SettingsTab({
             </span>
           </div>
         </SpotlightCard>
-      </div>
-
-      {/* Section: App & System Info */}
-      <div className="space-y-3">
-        <div className="text-[11px] font-mono-code uppercase tracking-[0.16em] text-zinc-500">
-          Sistema &amp; Preferências do ForgePC
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <SpotlightCard className="rounded-xl p-4 flex flex-col justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                <HardDrive className="w-3.5 h-3.5 text-zinc-400" />
-                Dados Portáteis
-              </div>
-              <p className="text-xs text-zinc-400">
-                Seu perfil, backups de som e plugins ficam salvos ao lado do executável.
-              </p>
-              {portablePaths && (
-                <div className="text-[10.5px] font-mono-code text-zinc-500 truncate pt-1">
-                  {portablePaths.dataDir}
-                </div>
-              )}
-            </div>
-            <div className="pt-2 border-t border-white/[0.06] flex items-center gap-2">
-              {portablePaths && (
-                <button
-                  onClick={() => openFolder(portablePaths.dataDir, true)}
-                  className="btn-mono-secondary px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5"
-                >
-                  <FolderOpen className="w-3.5 h-3.5 text-zinc-400" />
-                  Abrir ForgePC_Data
-                </button>
-              )}
-            </div>
-          </SpotlightCard>
-
-          <SpotlightCard className="rounded-xl p-4 flex flex-col justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-white">
-                  ForgePC {appVersion}
-                </span>
-                <span className="text-[10px] font-mono-code text-zinc-500">
-                  Busca do Windows ativa
-                </span>
-              </div>
-              <p className="text-xs text-zinc-400">
-                {selfUpdate
-                  ? selfUpdate.statusMessage
-                  : "Versão leve standalone com plugins sob demanda via GitHub Releases."}
-              </p>
-            </div>
-            <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-2">
-              <button
-                onClick={handleCheckUpdate}
-                disabled={checkingUpdate}
-                className="btn-mono-secondary px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
-                Verificar Atualização
-              </button>
-              <button
-                onClick={onResetOnboarding}
-                className="btn-mono-secondary px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-zinc-400" />
-                Rever Escolha Inicial
-              </button>
-            </div>
-          </SpotlightCard>
-        </div>
       </div>
     </div>
   );

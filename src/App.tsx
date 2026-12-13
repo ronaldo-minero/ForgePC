@@ -641,19 +641,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "settings" && (
-            <SettingsTab
-              appVersion={appVersion}
-              portablePaths={portablePaths}
-              selfUpdate={selfUpdateInfo}
-              onSelfUpdateInfo={setSelfUpdateInfo}
-              onResetOnboarding={() => {
-                setProfile((prev) => ({ ...prev, onboardingDone: false }));
-                setShowIntro(true);
-              }}
-              onNotify={pushToast}
-            />
-          )}
+          {activeTab === "settings" && <SettingsTab onNotify={pushToast} />}
         </main>
       </div>
 
