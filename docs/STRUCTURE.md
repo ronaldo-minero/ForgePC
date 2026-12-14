@@ -56,7 +56,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `Sidebar.tsx` | Menu lateral fixo (`218px`) com as 9 abas, badges dinâmicos e cartão inferior de telemetria resumida (`SYS // LOCAL`: CPU, GPU, RAM, Build Windows). |
 | `SpotlightCard.tsx` | Card reutilizável com efeito de brilho especular que segue o cursor (`--mx`, `--my`) sobre `.mono-card`. |
 | `ConsoleDrawer.tsx` | Gaveta inferior expansível de logs em tempo real (`task-log`) com indicador de tarefa rodando, progresso e botão limpar. |
-| `IntroSplash.tsx` | Tela de abertura: ato da forja (faíscas, impacto do raio, onda de choque, título decodificado), versão curta (~1,5s) fora da 1ª abertura do dia, onboarding e atualização automática obrigatória. Tempos dos efeitos guiados por `--strike`. |
+| `IntroSplash.tsx` | Tela de abertura: ato da forja (faíscas, impacto do raio, onda de choque, título decodificado), versão curta (~2,5s) fora da 1ª abertura do dia, onboarding e atualização automática obrigatória. Tempos dos efeitos guiados por `--strike`. |
 | `ForgeSparks.tsx` | Canvas de partículas da abertura (convergência, explosão no impacto e brasas); para sozinho e respeita `prefers-reduced-motion`. |
 | `CommandPalette.tsx` | Paleta de comandos **Ctrl+K**: busca sem acentos por abas e ações rápidas (RAM, ponto de restauração, reescanear, atualizar, pasta de dados, Admin). |
 | `OverviewTab.tsx` | Aba **Hardware & Início**: cards interativos de CPU/GPU/RAM/Discos com painel expansível de métricas ao vivo (2s), periféricos agrupados por marca, presets rápidos (`Essencial`, `Gamer`, `Dev`) e recomendações automáticas de drivers. |

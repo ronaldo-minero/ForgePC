@@ -10,12 +10,13 @@ import {
   subscribeSelfUpdateProgress,
 } from "../lib/tauriBridge";
 import type { PluginDownloadProgress, SelfUpdateInfo, SelfUpdateProgress } from "../types";
+import { playIntroSound } from "../lib/introSounds";
 import { ForgeSparks } from "./ForgeSparks";
 
 /** Momento (ms) em que o raio "bate" no emblema: flash, onda de choque, tremida e faíscas. */
 const STRIKE_AT = 950;
 /** Duração total do ato da marca antes da checagem de atualização. */
-const BRAND_DURATION = 2900;
+const BRAND_DURATION = 4300; // tempo para ler o slogan e os créditos
 const SCRAMBLE_GLYPHS = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&@$";
 
 /** Título que "decodifica" letra por letra, da esquerda para a direita. */
@@ -64,7 +65,7 @@ interface IntroSplashProps {
   onUpdateChecked?: (info: SelfUpdateInfo) => void;
   /** Avisado quando a própria splash começa a aplicar uma atualização. */
   onUpdateAttempted?: () => void;
-  /** Abertura curta (~1,3s): usada fora da 1ª abertura do dia / pós-atualização. */
+  /** Abertura curta (~2,3s): usada fora da 1ª abertura do dia / pós-atualização. */
   quick?: boolean;
   onFinish: () => void;
 }
@@ -78,106 +79,9 @@ type SplashPhase =
   | "welcome"
   | "exit";
 
-/**
- * Plays a gentle, modern startup chime using pure Web Audio API.
- */
+/** Sons de forja da abertura (ver src/lib/introSounds.ts). */
 function playStartupSound(stage: "brand" | "uptodate" | "welcome", strikeMs = STRIKE_AT) {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-
-    const ctx = new AudioCtx();
-    if (ctx.state === "suspended") {
-      ctx.resume().catch(() => {});
-    }
-
-    const masterFilter = ctx.createBiquadFilter();
-    masterFilter.type = "lowpass";
-    masterFilter.frequency.value = 2500;
-    masterFilter.connect(ctx.destination);
-
-    const scheduleTone = (
-      freq: number,
-      startOffset: number,
-      duration: number,
-      peakGain: number,
-      type: OscillatorType = "sine"
-    ) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + startOffset);
-
-      const t0 = ctx.currentTime + startOffset;
-      gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.exponentialRampToValueAtTime(peakGain, t0 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-
-      osc.connect(gain);
-      gain.connect(masterFilter);
-
-      osc.start(t0);
-      osc.stop(t0 + duration + 0.04);
-    };
-
-    if (stage === "brand") {
-      // Subida discreta enquanto as faíscas convergem
-      scheduleTone(196, 0.05, 0.9, 0.018, "sine");
-      scheduleTone(293.66, 0.35, 0.6, 0.016, "sine");
-
-      // Impacto do raio (sincronizado com STRIKE_AT): grave descendo + estalo de ruído
-      const hit = ctx.currentTime + strikeMs / 1000;
-      const boom = ctx.createOscillator();
-      const boomGain = ctx.createGain();
-      boom.type = "sine";
-      boom.frequency.setValueAtTime(140, hit);
-      boom.frequency.exponentialRampToValueAtTime(38, hit + 0.45);
-      boomGain.gain.setValueAtTime(0.0001, hit);
-      boomGain.gain.exponentialRampToValueAtTime(0.16, hit + 0.012);
-      boomGain.gain.exponentialRampToValueAtTime(0.0001, hit + 0.55);
-      boom.connect(boomGain);
-      boomGain.connect(ctx.destination);
-      boom.start(hit);
-      boom.stop(hit + 0.6);
-
-      const noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.25), ctx.sampleRate);
-      const data = noiseBuf.getChannelData(0);
-      for (let i = 0; i < data.length; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3);
-      }
-      const noise = ctx.createBufferSource();
-      noise.buffer = noiseBuf;
-      const noiseFilter = ctx.createBiquadFilter();
-      noiseFilter.type = "highpass";
-      noiseFilter.frequency.value = 1800;
-      const noiseGain = ctx.createGain();
-      noiseGain.gain.value = 0.05;
-      noise.connect(noiseFilter);
-      noiseFilter.connect(noiseGain);
-      noiseGain.connect(ctx.destination);
-      noise.start(hit);
-
-      // Acorde brilhante logo após o impacto
-      const s = strikeMs / 1000;
-      scheduleTone(523.25, s + 0.06, 0.6, 0.04, "sine");
-      scheduleTone(659.25, s + 0.14, 0.7, 0.045, "sine");
-      scheduleTone(987.77, s + 0.24, 0.95, 0.036, "triangle");
-    } else if (stage === "uptodate") {
-      scheduleTone(783.99, 0.02, 0.28, 0.026, "sine");
-      scheduleTone(1046.5, 0.09, 0.36, 0.028, "sine");
-    } else {
-      scheduleTone(659.25, 0.02, 0.44, 0.03, "sine");
-      scheduleTone(1046.5, 0.08, 0.65, 0.04, "sine");
-    }
-
-    setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, stage === "brand" ? 2600 : 1200);
-  } catch {
-    // Ignore audio errors if device has no sound output
-  }
+  playIntroSound(stage, strikeMs);
 }
 
 export function IntroSplash({
@@ -193,7 +97,7 @@ export function IntroSplash({
   onFinish,
 }: IntroSplashProps) {
   const strikeAt = quick ? 250 : STRIKE_AT;
-  const brandDuration = quick ? 1300 : BRAND_DURATION;
+  const brandDuration = quick ? 2300 : BRAND_DURATION;
   const [phase, setPhase] = useState<SplashPhase>("brand");
   const [updateInfo, setUpdateInfo] = useState<SelfUpdateInfo | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -264,7 +168,7 @@ export function IntroSplash({
         setPhase("exit");
         window.setTimeout(() => onFinishRef.current(), 460);
       }
-    }, 1950);
+    }, 2600);
   }, []);
 
   const proceedAfterUpdateCheck = useCallback(async () => {
@@ -366,7 +270,7 @@ export function IntroSplash({
       setPhaseProgress(56);
 
       const minBeat = new Promise((r) => {
-        timers.push(window.setTimeout(r, skipRequestedRef.current ? 0 : 700));
+        timers.push(window.setTimeout(r, skipRequestedRef.current ? 0 : 1500));
       });
       const [info] = await Promise.all([checkPromise, minBeat]);
       if (!active || finishedRef.current) return;
@@ -388,7 +292,7 @@ export function IntroSplash({
             if (active && !finishedRef.current) {
               proceedAfterUpdateCheck();
             }
-          }, 1100)
+          }, 2000)
         );
       }
     })();

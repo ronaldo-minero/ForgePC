@@ -892,7 +892,7 @@ export default function App() {
       <CommandPalette open={paletteOpen} commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
 
       {/* Monochrome Toast Notification (embaixo à direita: não cobre os botões do cabeçalho) */}
-      {toast && (
+      {toast && !showIntro && (
         <div
           role="status"
           aria-live="polite"
