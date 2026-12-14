@@ -144,6 +144,8 @@ export interface UserProfile {
   lastTab?: TabId | null;
   /** Data local (AAAA-MM-DD) da última abertura com a animação completa. */
   lastFullIntroDate?: string | null;
+  /** Preset portátil do Medal.tv (restaurado depois de formatar). */
+  medalPreset?: MedalConfig | null;
   apps: AppItem[];
   games: GameGuide[];
   customFiles: CustomFileTask[];
@@ -569,4 +571,82 @@ export interface DriverDownloadProgress {
   downloadedMb: number;
   totalMb: number;
   stage: "downloading" | "launching" | "done" | string;
+}
+
+// ---------------------------------------------------------------------------
+// Medal.tv (espelho de models.rs)
+// ---------------------------------------------------------------------------
+
+export interface MedalAudioSource {
+  /** "game-audio" ou o executável (ex.: "Discord.exe"). */
+  id: string;
+  enabled: boolean;
+  volume: number;
+}
+
+export type MedalAudioMode = "splitByProcess" | "allPcAudio";
+export type MedalRecordingPreset = "low" | "high" | "fullHD" | "custom";
+
+export interface MedalConfig {
+  clipKey: string;
+  clipSeconds: number;
+  bookmarkKey: string;
+  screenshotKey: string;
+  pushToTalkKey: string;
+  multipleAudioTracks: boolean;
+  audioMode: MedalAudioMode;
+  splitSources: MedalAudioSource[];
+  allPcEnabled: boolean;
+  allPcVolume: number;
+  /** "Auto" = padrão do Windows. */
+  outputDevices: string[];
+  gameAudioOnly: boolean;
+  micDevice: string;
+  micEnabled: boolean;
+  micGain: number;
+  monoMic: boolean;
+  noiseSuppression: boolean;
+  noiseGate: boolean;
+  noiseGateThreshold: number;
+  pushToTalk: boolean;
+  discordRpc: boolean;
+  discordRpcSubgame: boolean;
+  recordingPreset: MedalRecordingPreset;
+  width: number;
+  height: number;
+  targetFps: number;
+  bitrate: number;
+  codec: string;
+  fpsMode: string;
+  encoder: string;
+  clipFolder: string;
+  showOverlay: boolean;
+  showCursor: boolean;
+  globalSoundAlerts: boolean;
+  clipSavedSoundAlerts: boolean;
+  allowNotificationPopups: boolean;
+  icymiEnabled: boolean;
+  launchAutomatically: boolean;
+  startMinimized: boolean;
+  quitOnClose: boolean;
+  freeUpSpace: boolean;
+  streamerMode: boolean;
+  defaultPrivacy: "Public" | "Unlisted";
+}
+
+export interface MedalStatus {
+  installed: boolean;
+  running: boolean;
+  userId?: string | null;
+  dbPath?: string | null;
+  config?: MedalConfig | null;
+  mics: string[];
+  outputs: string[];
+  gpuName?: string | null;
+  gpuCodecs: string[];
+  encoderOptions: string[];
+  hasLastBackup: boolean;
+  hasOriginalBackup: boolean;
+  backupDir?: string | null;
+  error?: string | null;
 }

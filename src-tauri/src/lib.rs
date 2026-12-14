@@ -6,6 +6,7 @@ mod fivem_keybinds;
 mod fivem_mods;
 mod fivem_reshade;
 mod hardware;
+mod medal_config;
 mod models;
 mod mouse_battery;
 mod perf_monitor;
@@ -19,7 +20,8 @@ mod system_ops;
 use models::{
     ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, DriverBiosScanReport,
     FivemCacheStatus, FivemGraphicsStatus, FivemKeybindsStatus, FivemPluginStatus, GameModAction,
-    HardwareInfo, KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MouseBatteryInfo,
+    HardwareInfo, KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MedalConfig, MedalStatus,
+    MouseBatteryInfo,
     PeripheralBatteries, PortablePaths, RamCleanResult, ReShadeConfig, ReShadeStatus,
     SelfUpdateInfo, StartupItem, StorageDeleteResult, StorageDriveInfo, StorageSubtreeResponse,
     TaskResult, UserProfile, ValorantDisplayStatus, WingetUpgradeItem,
@@ -665,6 +667,49 @@ fn restore_fivem_keybinds_backup(app: AppHandle) -> TaskResult {
 }
 
 #[tauri::command]
+async fn get_medal_status() -> MedalStatus {
+    tokio::task::spawn_blocking(medal_config::get_medal_status)
+        .await
+        .unwrap_or_else(|e| MedalStatus {
+            installed: false,
+            running: false,
+            user_id: None,
+            db_path: None,
+            config: None,
+            mics: Vec::new(),
+            outputs: Vec::new(),
+            gpu_name: None,
+            gpu_codecs: Vec::new(),
+            encoder_options: Vec::new(),
+            has_last_backup: false,
+            has_original_backup: false,
+            backup_dir: None,
+            error: Some(format!("Falha interna: {}", e)),
+        })
+}
+
+#[tauri::command]
+async fn save_medal_config(app: AppHandle, config: MedalConfig, restart_medal: bool) -> TaskResult {
+    tokio::task::spawn_blocking(move || medal_config::save_medal_config(&app, &config, restart_medal))
+        .await
+        .unwrap_or_else(|e| TaskResult { ok: false, message: format!("Falha interna: {}", e), detail: None })
+}
+
+#[tauri::command]
+async fn restore_medal_backup(app: AppHandle, which: String) -> TaskResult {
+    tokio::task::spawn_blocking(move || medal_config::restore_medal_backup(&app, &which))
+        .await
+        .unwrap_or_else(|e| TaskResult { ok: false, message: format!("Falha interna: {}", e), detail: None })
+}
+
+#[tauri::command]
+async fn open_medal(app: AppHandle) -> TaskResult {
+    tokio::task::spawn_blocking(move || medal_config::open_medal(&app))
+        .await
+        .unwrap_or_else(|e| TaskResult { ok: false, message: format!("Falha interna: {}", e), detail: None })
+}
+
+#[tauri::command]
 async fn list_storage_drives() -> Vec<StorageDriveInfo> {
     tokio::task::spawn_blocking(storage_scanner::list_storage_drives)
         .await
@@ -865,6 +910,10 @@ pub fn run() {
             get_ronaldo_keybinds_preset,
             save_fivem_keybinds,
             restore_fivem_keybinds_backup,
+            get_medal_status,
+            save_medal_config,
+            restore_medal_backup,
+            open_medal,
             list_storage_drives,
             scan_storage_disk,
             cancel_storage_scan,

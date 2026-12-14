@@ -10,6 +10,7 @@ import {
   Flame,
   FolderOpen,
   FolderSearch,
+  Clapperboard,
   Gamepad2,
   Gauge,
   Github,
@@ -53,9 +54,11 @@ import type {
   GameGuide,
   GameModAction,
   KsGraphicStatus,
+  MedalConfig,
   ValorantDisplayStatus,
 } from "../types";
 import { FivemKeybindsPanel } from "./FivemKeybindsPanel";
+import { MedalConfigPanel } from "./MedalConfigPanel";
 import { ReShadePanel } from "./ReShadePanel";
 import { SpotlightCard } from "./SpotlightCard";
 
@@ -67,7 +70,14 @@ interface GamesTabProps {
   onRunGameAction: (game: GameGuide, action: GameModAction) => void;
   onOpenSettings?: () => void;
   onNotify?: (kind: "success" | "error" | "info", text: string) => void;
+  medalPreset?: MedalConfig | null;
+  onSaveMedalPreset?: (config: MedalConfig) => void;
 }
+
+/** Sub-aba fixa do configurador do Medal.tv (não é um jogo do perfil). */
+export const MEDAL_TAB_ID = "__medal";
+/** Evento global para abrir a sub-aba do Medal (usado pela paleta de comandos). */
+export const OPEN_MEDAL_EVENT = "forgepc:open-medal";
 
 function GameIcon({ gameId, className = "w-3.5 h-3.5" }: { gameId: string; className?: string }) {
   const id = gameId.toLowerCase();
@@ -86,8 +96,26 @@ export function GamesTab({
   onRunGameAction,
   onOpenSettings,
   onNotify,
+  medalPreset,
+  onSaveMedalPreset,
 }: GamesTabProps) {
-  const [activeGameId, setActiveGameId] = useState<string>(games[0]?.id ?? "");
+  const [activeGameId, setActiveGameId] = useState<string>(() => {
+    if (sessionStorage.getItem(OPEN_MEDAL_EVENT)) {
+      sessionStorage.removeItem(OPEN_MEDAL_EVENT);
+      return MEDAL_TAB_ID;
+    }
+    return games[0]?.id ?? "";
+  });
+  const medalActive = activeGameId === MEDAL_TAB_ID;
+
+  useEffect(() => {
+    const open = () => {
+      sessionStorage.removeItem(OPEN_MEDAL_EVENT);
+      setActiveGameId(MEDAL_TAB_ID);
+    };
+    window.addEventListener(OPEN_MEDAL_EVENT, open);
+    return () => window.removeEventListener(OPEN_MEDAL_EVENT, open);
+  }, []);
   const [folderExists, setFolderExists] = useState<boolean | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [fivemStatus, setFivemStatus] = useState<FivemGraphicsStatus | null>(null);
@@ -500,7 +528,7 @@ export function GamesTab({
             Jogos & Mods
           </h1>
           <p className="text-[13px] text-zinc-400">
-            Configurações nativas prontas para FiveM e VALORANT em um clique.
+            Configurações nativas prontas para FiveM, VALORANT e Medal.tv em um clique.
           </p>
         </div>
       </div>
@@ -508,7 +536,7 @@ export function GamesTab({
       {/* Multi-Tab Strip */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
         {games.map((g) => {
-          const active = activeGame?.id === g.id;
+          const active = !medalActive && activeGame?.id === g.id;
           return (
             <button
               key={g.id}
@@ -538,10 +566,34 @@ export function GamesTab({
             </button>
           );
         })}
+        <span className="mx-1 h-5 w-px shrink-0 bg-white/[0.1]" aria-hidden="true" />
+        <button
+          onClick={() => setActiveGameId(MEDAL_TAB_ID)}
+          aria-pressed={medalActive}
+          className={`shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer border ${
+            medalActive
+              ? "bg-white text-black border-white font-semibold shadow-sm"
+              : "bg-[#0C0C0E] border-white/[0.08] text-zinc-400 hover:text-white hover:border-white/[0.2]"
+          }`}
+        >
+          <Clapperboard className={`w-3.5 h-3.5 ${medalActive ? "text-black" : "text-zinc-500"}`} />
+          <span>Medal.tv</span>
+          <span
+            className={`text-[9.5px] font-mono-code uppercase px-1.5 py-0.5 rounded ${
+              medalActive ? "bg-black/10 text-black/80" : "bg-white/[0.05] text-zinc-500"
+            }`}
+          >
+            CLIPES
+          </span>
+        </button>
       </div>
 
       {/* Active Game Content */}
-      {activeGame ? (
+      {medalActive ? (
+        <div className="animate-view-enter">
+          <MedalConfigPanel preset={medalPreset} onSavePreset={onSaveMedalPreset} onNotify={onNotify} />
+        </div>
+      ) : activeGame ? (
         <div key={activeGame.id} className="space-y-4 animate-view-enter">
           {/* Folder & Identity Header — shown only for non-native custom game tabs */}
           {!isFivemTab && !isValorantTab && (

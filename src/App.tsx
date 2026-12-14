@@ -1,4 +1,5 @@
 import {
+  Clapperboard,
   Cpu,
   Download,
   FileCode2,
@@ -19,7 +20,7 @@ import { AppsTab } from "./components/AppsTab";
 import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 import { ConsoleDrawer } from "./components/ConsoleDrawer";
 import { FilesTab } from "./components/FilesTab";
-import { GamesTab } from "./components/GamesTab";
+import { GamesTab, OPEN_MEDAL_EVENT } from "./components/GamesTab";
 import { IntroSplash } from "./components/IntroSplash";
 import { OverviewTab } from "./components/OverviewTab";
 import { SettingsTab } from "./components/SettingsTab";
@@ -617,6 +618,19 @@ export default function App() {
     }));
     const actions: PaletteCommand[] = [
       {
+        id: "act-medal",
+        group: "Ações",
+        label: "Configurar Medal.tv",
+        hint: "Tecla de clipar, duração, microfone, faixas de áudio e qualidade",
+        keywords: "medal clipe clipar gravar replay microfone mic audio faixas discord rpc bitrate codec",
+        icon: Clapperboard,
+        run: () => {
+          sessionStorage.setItem(OPEN_MEDAL_EVENT, "1");
+          selectTab("games");
+          window.dispatchEvent(new Event(OPEN_MEDAL_EVENT));
+        },
+      },
+      {
         id: "act-ram",
         group: "Ações",
         label: "Otimizar memória RAM agora",
@@ -828,6 +842,8 @@ export default function App() {
               onRunGameAction={handleRunGameAction}
               onOpenSettings={() => selectTab("settings")}
               onNotify={pushToast}
+              medalPreset={profile.medalPreset ?? null}
+              onSaveMedalPreset={(preset) => setProfile((prev) => ({ ...prev, medalPreset: preset }))}
             />
           )}
 

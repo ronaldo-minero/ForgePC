@@ -85,6 +85,7 @@ Todos registrados em `src-tauri/src/lib.rs`:
 - `get_fivem_cache_status`, `clean_fivem_cache`
 - `get_reshade_status`, `install_reshade`, `remove_reshade`, `save_reshade_config`
 - `get_fivem_keybinds_status`, `get_ronaldo_keybinds_preset`, `save_fivem_keybinds`, `restore_fivem_keybinds_backup`
+- `get_medal_status`, `save_medal_config(config, restartMedal)`, `restore_medal_backup(which: "last" | "original")`, `open_medal` — configurador do Medal.tv (`medal_config.rs`). Lê e grava o SQLite do Medal (`%APPDATA%\\Medal\\medal-<userId>.db`, tabela `key_values` em JSONB via `json()`/`jsonb()`), só com o Medal fechado e só as chaves que mudaram; faz backup em `ForgePC_Data/backups/medal/` antes de gravar.
 - `get_valorant_display_status`, `setup_nvidia_1568_and_fullscreen`, `setup_nvidia_custom_resolution`, `switch_primary_resolution`, `open_nvidia_control_panel`
 
 ---

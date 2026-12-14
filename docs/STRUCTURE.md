@@ -64,6 +64,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `AppsTab.tsx` | Aba **Aplicativos**: busca, filtro por categoria, seleção múltipla, definição de diretório de instalação customizado, adição/remoção de apps no perfil e fila de instalação. |
 | `GamesTab.tsx` | Aba **Jogos & Mods**: gestão de FiveM/GTA V (presets gráficos Ultra/Batata, instalação de mods KS IKSI/IKSM, mod de som + backup, cache) e VALORANT (resoluções esticadas NVIDIA customizadas `1568x1080`, `1024`, `1100` e modo tela cheia). |
 | `ReShadePanel.tsx` | Subpainel dentro de `GamesTab` para instalar/remover ReShade no FiveM, escolher presets `.ini` e configurar teclas de overlay/screenshot. |
+| `MedalConfigPanel.tsx` | Sub-aba "Medal.tv" dentro de `GamesTab`: tecla e duração do clipe, microfone, faixas de áudio separadas, modo de áudio (por app / PC inteiro), Discord RPC, qualidade de vídeo, pasta de clipes e extras. Aplica no Medal (reiniciando se aberto), salva/carrega o preset no perfil e restaura backups. Abre também pela paleta (ação "Configurar Medal.tv"). |
 | `FivemKeybindsPanel.tsx` | Subpainel dentro de `GamesTab` para editar/aplicar/restaurar backup das teclas de voz e aeronaves do FiveM/GTA V (`user.xml` e `fivem.cfg`). |
 | `FilesTab.tsx` | Aba **Addons & Dotfiles**: execução e criação de tarefas de cópia/download/extração de arquivos de configuração (ex.: Vencord). |
 | `SkillsTab.tsx` | Aba **Skills de IA**: lista de skills instaladas/disponíveis com instalação via CLI/Git ou cópia de prompt pronto por agente. |
@@ -107,6 +108,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `start_menu.rs` | Registra atalho do ForgePC no Menu Iniciar para aparecer na busca do Windows e obtém o primeiro nome do usuário logado. |
 | `fivem_mods.rs` | Instalação/remoção dos pacotes gráficos KS (IKSI/IKSM) e mod de som no FiveM/GTA V com backup/restauração automática do áudio original. |
 | `fivem_reshade.rs` | Status, instalação, remoção, configuração de teclas/preset do ReShade no FiveM e limpeza de cache do FiveM. |
+| `medal_config.rs` | Configurador do Medal.tv: localiza `medal-<userId>.db`, converte as chaves do Medal em `MedalConfig` (chave ausente = padrão do Medal), calcula só as chaves alteradas, fecha/reabre o Medal, faz backup com a API de backup do SQLite e restaura. Testes em banco em memória (`cargo test --lib medal_config`). |
 | `fivem_keybinds.rs` | Leitura, preset padrão, salvamento e restauração de backup das keybinds do FiveM/GTA V (`user.xml` e `fivem.cfg`). |
 
 ---
@@ -125,7 +127,7 @@ Criada automaticamente ao lado de `ForgePC.exe` (ou em `%APPDATA%\ForgePC` se a 
 
 | Caminho | Uso |
 | :--- | :--- |
-| `ForgePC_Data/profile.json` | Perfil do usuário (apps personalizados, jogos, dotfiles, tweaks aplicados, pasta de instalação customizada, flag `onboardingDone`, `lastTab` e `lastFullIntroDate`). |
+| `ForgePC_Data/profile.json` | Perfil do usuário (apps personalizados, jogos, dotfiles, tweaks aplicados, pasta de instalação customizada, flag `onboardingDone`, `lastTab`, `lastFullIntroDate` e `medalPreset`). |
 | `ForgePC_Data/downloads/` | Instaladores baixados temporariamente (apps diretos, driver NVIDIA WHQL, etc.). |
-| `ForgePC_Data/backups/` | Backups automáticos (áudio original GTA V, keybinds `user.xml`, etc.). |
+| `ForgePC_Data/backups/` | Backups automáticos (áudio original GTA V, keybinds `user.xml`, `medal/` com o banco do Medal original e o de antes da última aplicação, etc.). |
 | `ForgePC_Data/plugins/fivem_pack.zip` | Plugin opcional do pacote FiveM baixado sob demanda. |

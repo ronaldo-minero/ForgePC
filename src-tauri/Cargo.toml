@@ -25,6 +25,8 @@ futures-util = "0.3"
 chrono = "0.4"
 dirs = "6"
 sha2 = "0.11"
+# SQLite embutido (>= 3.45, com json()/jsonb()) para ler e gravar as configurações do Medal.tv
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
 
 [profile.release]
 panic = "abort"

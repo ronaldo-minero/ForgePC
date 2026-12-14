@@ -165,6 +165,9 @@ pub struct UserProfile {
     /// Data local (AAAA-MM-DD) da última abertura com a animação completa.
     #[serde(default)]
     pub last_full_intro_date: Option<String>,
+    /// Preset portátil do Medal.tv (restaurado depois de formatar).
+    #[serde(default)]
+    pub medal_preset: Option<MedalConfig>,
     pub apps: Vec<AppItem>,
     pub games: Vec<GameGuide>,
     pub custom_files: Vec<CustomFileTask>,
@@ -635,4 +638,95 @@ pub struct DriverDownloadProgress {
     pub downloaded_mb: f64,
     pub total_mb: f64,
     pub stage: String, // "downloading" | "launching" | "done"
+}
+
+// ---------------------------------------------------------------------------
+// Medal.tv
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MedalAudioSource {
+    /// "game-audio" ou o nome do executável (ex.: "Discord.exe").
+    pub id: String,
+    pub enabled: bool,
+    pub volume: u32,
+}
+
+/// Configurações editáveis do Medal (espelho de `MedalConfig` em src/types.ts).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MedalConfig {
+    // Clipe & atalhos (formato do Medal: "END", "F8", "ALT + F10", "" = sem atalho)
+    pub clip_key: String,
+    pub clip_seconds: u32,
+    pub bookmark_key: String,
+    pub screenshot_key: String,
+    pub push_to_talk_key: String,
+    // Áudio
+    pub multiple_audio_tracks: bool,
+    /// "splitByProcess" | "allPcAudio"
+    pub audio_mode: String,
+    pub split_sources: Vec<MedalAudioSource>,
+    pub all_pc_enabled: bool,
+    pub all_pc_volume: u32,
+    /// Dispositivos de saída selecionados; "Auto" = padrão do Windows.
+    pub output_devices: Vec<String>,
+    pub game_audio_only: bool,
+    // Microfone
+    pub mic_device: String,
+    pub mic_enabled: bool,
+    pub mic_gain: u32,
+    pub mono_mic: bool,
+    pub noise_suppression: bool,
+    pub noise_gate: bool,
+    pub noise_gate_threshold: i32,
+    pub push_to_talk: bool,
+    // Discord
+    pub discord_rpc: bool,
+    pub discord_rpc_subgame: bool,
+    // Vídeo
+    /// "low" | "high" | "fullHD" | "custom"
+    pub recording_preset: String,
+    pub width: u32,
+    pub height: u32,
+    pub target_fps: u32,
+    pub bitrate: u32,
+    pub codec: String,
+    pub fps_mode: String,
+    pub encoder: String,
+    pub clip_folder: String,
+    // Extras
+    pub show_overlay: bool,
+    pub show_cursor: bool,
+    pub global_sound_alerts: bool,
+    pub clip_saved_sound_alerts: bool,
+    pub allow_notification_popups: bool,
+    pub icymi_enabled: bool,
+    pub launch_automatically: bool,
+    pub start_minimized: bool,
+    pub quit_on_close: bool,
+    pub free_up_space: bool,
+    pub streamer_mode: bool,
+    /// "Public" | "Unlisted"
+    pub default_privacy: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MedalStatus {
+    pub installed: bool,
+    pub running: bool,
+    pub user_id: Option<String>,
+    pub db_path: Option<String>,
+    pub config: Option<MedalConfig>,
+    pub mics: Vec<String>,
+    pub outputs: Vec<String>,
+    pub gpu_name: Option<String>,
+    pub gpu_codecs: Vec<String>,
+    pub encoder_options: Vec<String>,
+    pub has_last_backup: bool,
+    pub has_original_backup: bool,
+    pub backup_dir: Option<String>,
+    pub error: Option<String>,
 }

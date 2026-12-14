@@ -18,6 +18,8 @@ import type {
   KeybindEntry,
   KsGraphicStatus,
   LivePerfSnapshot,
+  MedalConfig,
+  MedalStatus,
   MouseBatteryInfo,
   PeripheralBatteries,
   PluginDownloadProgress,
@@ -853,6 +855,102 @@ export async function restoreFivemKeybindsBackup(): Promise<TaskResult> {
     return { ok: true, message: "[Preview] Backup original restaurado." };
   }
   return invoke<TaskResult>("restore_fivem_keybinds_backup");
+}
+
+// ---------------------------------------------------------------------------
+// Medal.tv
+// ---------------------------------------------------------------------------
+
+const PREVIEW_MEDAL_CONFIG: MedalConfig = {
+  clipKey: "END",
+  clipSeconds: 120,
+  bookmarkKey: "F8",
+  screenshotKey: "",
+  pushToTalkKey: "",
+  multipleAudioTracks: true,
+  audioMode: "splitByProcess",
+  splitSources: [
+    { id: "game-audio", enabled: true, volume: 100 },
+    { id: "MedalEncoder.exe", enabled: true, volume: 100 },
+    { id: "Discord.exe", enabled: true, volume: 100 },
+    { id: "Spotify.exe", enabled: true, volume: 100 },
+  ],
+  allPcEnabled: true,
+  allPcVolume: 100,
+  outputDevices: ["Auto"],
+  gameAudioOnly: false,
+  micDevice: "Microfone (fifine Microphone)",
+  micEnabled: true,
+  micGain: 100,
+  monoMic: false,
+  noiseSuppression: true,
+  noiseGate: true,
+  noiseGateThreshold: -87,
+  pushToTalk: false,
+  discordRpc: false,
+  discordRpcSubgame: true,
+  recordingPreset: "high",
+  width: 1280,
+  height: 720,
+  targetFps: 60,
+  bitrate: 10,
+  codec: "H265",
+  fpsMode: "VFR",
+  encoder: "GPU",
+  clipFolder: "C:\\Users\\ronal\\Videos\\Medal",
+  showOverlay: true,
+  showCursor: false,
+  globalSoundAlerts: true,
+  clipSavedSoundAlerts: true,
+  allowNotificationPopups: true,
+  icymiEnabled: false,
+  launchAutomatically: true,
+  startMinimized: false,
+  quitOnClose: false,
+  freeUpSpace: false,
+  streamerMode: false,
+  defaultPrivacy: "Public",
+};
+
+export async function getMedalStatus(): Promise<MedalStatus> {
+  if (!isTauriEnv()) {
+    return {
+      installed: true,
+      running: true,
+      userId: "preview",
+      dbPath: "C:\\Users\\ronal\\AppData\\Roaming\\Medal\\medal-preview.db",
+      config: { ...PREVIEW_MEDAL_CONFIG, splitSources: PREVIEW_MEDAL_CONFIG.splitSources.map((s) => ({ ...s })) },
+      mics: ["Microfone (DroidCam Audio)", "Microfone (fifine Microphone)", "Microfone (HyperX Cloud III Wireless)"],
+      outputs: ["Fones de ouvido (HyperX Cloud III Wireless)", "QG240Y S3 (NVIDIA High Definition Audio)", "Realtek Digital Output (Realtek(R) Audio)"],
+      gpuName: "NVIDIA GeForce RTX 4060",
+      gpuCodecs: ["AV1", "H264", "H265"],
+      encoderOptions: ["GPU", "CPU"],
+      hasLastBackup: false,
+      hasOriginalBackup: false,
+      backupDir: "ForgePC_Data\\backups\\medal",
+      error: null,
+    };
+  }
+  return invoke<MedalStatus>("get_medal_status");
+}
+
+export async function saveMedalConfig(config: MedalConfig, restartMedal: boolean): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: "[Preview] Configurações do Medal aplicadas.", detail: "Hotkeys, MultipleAudioTracks" };
+  }
+  return invoke<TaskResult>("save_medal_config", { config, restartMedal });
+}
+
+export async function restoreMedalBackup(which: "last" | "original"): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: "[Preview] Configurações anteriores do Medal restauradas." };
+  }
+  return invoke<TaskResult>("restore_medal_backup", { which });
+}
+
+export async function openMedal(): Promise<TaskResult> {
+  if (!isTauriEnv()) return { ok: true, message: "[Preview] Abrindo o Medal..." };
+  return invoke<TaskResult>("open_medal");
 }
 
 export async function subscribeTaskLogs(
