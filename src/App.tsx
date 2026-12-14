@@ -59,7 +59,7 @@ interface ToastMessage {
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
   const [windowsUsername, setWindowsUsername] = useState<string>("");
-  const [appVersion, setAppVersion] = useState<string>("v1.1.0");
+  const [appVersion, setAppVersion] = useState<string>("v1.2.0");
   const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateInfo | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
