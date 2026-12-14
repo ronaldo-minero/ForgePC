@@ -159,6 +159,12 @@ pub struct UserProfile {
     pub custom_install_dir: Option<String>,
     #[serde(default)]
     pub onboarding_done: bool,
+    /// Última aba aberta (restaurada na próxima abertura).
+    #[serde(default)]
+    pub last_tab: Option<String>,
+    /// Data local (AAAA-MM-DD) da última abertura com a animação completa.
+    #[serde(default)]
+    pub last_full_intro_date: Option<String>,
     pub apps: Vec<AppItem>,
     pub games: Vec<GameGuide>,
     pub custom_files: Vec<CustomFileTask>,

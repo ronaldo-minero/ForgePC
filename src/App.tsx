@@ -1,5 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  Cpu,
+  Download,
+  FileCode2,
+  FolderOpen,
+  Gamepad2,
+  HardDrive,
+  MemoryStick,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  ShieldPlus,
+  SlidersHorizontal,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppsTab } from "./components/AppsTab";
+import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 import { ConsoleDrawer } from "./components/ConsoleDrawer";
 import { FilesTab } from "./components/FilesTab";
 import { GamesTab } from "./components/GamesTab";
@@ -13,9 +30,12 @@ import { TitleBar } from "./components/TitleBar";
 import { TweaksTab } from "./components/TweaksTab";
 import { UpdaterTab } from "./components/UpdaterTab";
 import { DEFAULT_PROFILE, TWEAKS_CATALOG } from "./data/defaultProfile";
+import { TAB_META, TAB_ORDER, isTabId } from "./data/navigation";
 import {
   applyCustomFile,
   applyGameAction,
+  applySelfUpdate,
+  checkSelfUpdate,
   checkInstalledWinget,
   checkWingetUpgrades,
   createRestorePoint,
@@ -27,6 +47,9 @@ import {
   installApp,
   loadProfileJson,
   openExternalUrl,
+  openFolder,
+  optimizeRamNow,
+  relaunchAsAdmin,
   runTweak,
   saveProfileJson,
   subscribeHardwareChanged,
@@ -62,6 +85,7 @@ export default function App() {
   const [appVersion, setAppVersion] = useState<string>("v1.2.0");
   const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateInfo | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("overview");
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [profileLoaded, setProfileLoaded] = useState(false);
 
@@ -99,16 +123,73 @@ export default function App() {
 
   // Aviso único (após a splash) quando este processo foi iniciado pelo auto-updater
   const [postUpdateFrom, setPostUpdateFrom] = useState<string | null>(null);
+  const [postUpdateChecked, setPostUpdateChecked] = useState(false);
   useEffect(() => {
     takePostUpdateVersion()
       .then(setPostUpdateFrom)
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setPostUpdateChecked(true));
   }, []);
   useEffect(() => {
     if (showIntro || !postUpdateFrom) return;
     pushToast("success", `ForgePC atualizado com sucesso (antes: ${postUpdateFrom}).`);
     setPostUpdateFrom(null);
   }, [showIntro, postUpdateFrom, pushToast]);
+
+  // Abertura completa só na 1ª vez do dia, na 1ª execução (onboarding) e logo após uma atualização.
+  // Decidida uma única vez, quando perfil e checagem pós-update estão prontos.
+  const splashReady = profileLoaded && postUpdateChecked;
+  const fullIntroRef = useRef<boolean | null>(null);
+  const todayKey = new Date().toLocaleDateString("sv-SE");
+  if (splashReady && fullIntroRef.current === null) {
+    fullIntroRef.current =
+      !profile.onboardingDone || !!postUpdateFrom || profile.lastFullIntroDate !== todayKey;
+  }
+
+  // Se a checagem de atualização só terminar depois da splash, atualiza em segundo plano (continua obrigatória).
+  const updateAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (showIntro || updateAttemptedRef.current || !selfUpdateInfo?.updateAvailable) return;
+    updateAttemptedRef.current = true;
+    pushToast("info", `Baixando ForgePC ${selfUpdateInfo.latestVersion} em segundo plano…`);
+    applySelfUpdate()
+      .then((res) => {
+        if (!res.ok) pushToast("error", res.message);
+      })
+      .catch((e) => pushToast("error", String(e)));
+  }, [showIntro, selfUpdateInfo, pushToast]);
+
+  // Troca de aba lembrada no perfil (restaurada na próxima abertura)
+  const selectTab = useCallback((tab: TabId) => {
+    setActiveTab(tab);
+    setProfile((prev) => (prev.lastTab === tab ? prev : { ...prev, lastTab: tab }));
+  }, []);
+  const restoredTabRef = useRef(false);
+  useEffect(() => {
+    if (!profileLoaded || restoredTabRef.current) return;
+    restoredTabRef.current = true;
+    if (isTabId(profile.lastTab)) setActiveTab(profile.lastTab);
+  }, [profileLoaded, profile.lastTab]);
+
+  // Atalhos globais: Ctrl+K abre a paleta, Ctrl+1…9 troca de aba
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (showIntro || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+        return;
+      }
+      const n = Number(e.key);
+      if (Number.isInteger(n) && n >= 1 && n <= TAB_ORDER.length) {
+        e.preventDefault();
+        setPaletteOpen(false);
+        selectTab(TAB_ORDER[n - 1]);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showIntro, selectTab]);
 
   const appendLocalLog = useCallback(
     (level: TaskLogEvent["level"], source: string, message: string) => {
@@ -358,7 +439,7 @@ export default function App() {
       });
     }
     setSelectedAppIds(next);
-    setActiveTab("apps");
+    selectTab("apps");
     pushToast("info", `${next.size} apps do perfil selecionados (+ drivers do seu hardware).`);
   };
 
@@ -494,7 +575,125 @@ export default function App() {
 
   const handleFinishIntro = useCallback(() => {
     setShowIntro(false);
-  }, []);
+    if (fullIntroRef.current) {
+      setProfile((prev) =>
+        prev.lastFullIntroDate === todayKey ? prev : { ...prev, lastFullIntroDate: todayKey }
+      );
+    }
+  }, [todayKey]);
+
+  const runRamOptimize = useCallback(async () => {
+    pushToast("info", "Otimizando memória RAM…");
+    try {
+      const r = await optimizeRamNow(false);
+      pushToast(r.ok ? "success" : "error", r.ok ? `RAM otimizada: ${Math.round(r.freedMb)} MB liberados.` : r.message);
+    } catch (e) {
+      pushToast("error", String(e));
+    }
+  }, [pushToast]);
+
+  // Comandos da paleta (Ctrl+K)
+  const paletteCommands = useMemo<PaletteCommand[]>(() => {
+    const tabIcons: Record<TabId, LucideIcon> = {
+      overview: Cpu,
+      storage: HardDrive,
+      apps: Download,
+      games: Gamepad2,
+      files: FileCode2,
+      skills: Sparkles,
+      tweaks: SlidersHorizontal,
+      updater: RefreshCw,
+      settings: Settings,
+    };
+    const nav: PaletteCommand[] = TAB_ORDER.map((tab, i) => ({
+      id: `tab-${tab}`,
+      group: "Ir para",
+      label: TAB_META[tab].label,
+      hint: TAB_META[tab].hint,
+      keywords: TAB_META[tab].keywords,
+      icon: tabIcons[tab],
+      shortcut: `Ctrl+${i + 1}`,
+      run: () => selectTab(tab),
+    }));
+    const actions: PaletteCommand[] = [
+      {
+        id: "act-ram",
+        group: "Ações",
+        label: "Otimizar memória RAM agora",
+        hint: "Libera memória de processos em segundo plano",
+        keywords: "ram memoria limpar liberar otimizar lento",
+        icon: MemoryStick,
+        run: () => void runRamOptimize(),
+      },
+      {
+        id: "act-restore",
+        group: "Ações",
+        label: "Criar ponto de restauração",
+        hint: "Recomendado antes de aplicar tweaks (requer Admin)",
+        keywords: "ponto restauracao backup seguranca windows",
+        icon: ShieldPlus,
+        run: () => {
+          pushToast("info", "Criando ponto de restauração…");
+          createRestorePoint()
+            .then((r) => pushToast(r.ok ? "success" : "error", r.message))
+            .catch((e) => pushToast("error", String(e)));
+        },
+      },
+      {
+        id: "act-rescan",
+        group: "Ações",
+        label: "Reescanear hardware",
+        hint: "Atualiza CPU, GPU, discos e periféricos",
+        keywords: "reescanear hardware detectar atualizar periferico",
+        icon: Cpu,
+        run: () => {
+          selectTab("overview");
+          void scanHardwareNow(false);
+        },
+      },
+      {
+        id: "act-check-update",
+        group: "Ações",
+        label: "Procurar atualização do ForgePC",
+        hint: "Consulta a última versão no GitHub",
+        keywords: "atualizar update versao forgepc nova",
+        icon: RefreshCw,
+        run: () => {
+          pushToast("info", "Procurando atualização…");
+          checkSelfUpdate()
+            .then((info) => {
+              setSelfUpdateInfo(info);
+              if (!info.updateAvailable) pushToast("success", info.statusMessage);
+              // Com versão nova, o efeito de atualização em segundo plano assume.
+            })
+            .catch((e) => pushToast("error", String(e)));
+        },
+      },
+      {
+        id: "act-data-folder",
+        group: "Ações",
+        label: "Abrir pasta ForgePC_Data",
+        hint: "Perfil, downloads, backups e plugins",
+        keywords: "pasta dados portatil perfil downloads backups",
+        icon: FolderOpen,
+        run: () => {
+          if (portablePaths?.dataDir) void openFolder(portablePaths.dataDir, true);
+        },
+      },
+    ];
+    if (!(hardware?.isAdmin ?? false)) {
+      actions.push({
+        id: "act-admin",
+        group: "Ações",
+        label: "Reabrir como Administrador",
+        hint: "Necessário para drivers, DNS e alguns tweaks",
+        keywords: "admin administrador elevar uac permissao",
+        icon: ShieldCheck,
+        run: () => void relaunchAsAdmin(),
+      });
+    }
+    return [...nav, ...actions];
+  }, [selectTab, runRamOptimize, pushToast, scanHardwareNow, portablePaths, hardware?.isAdmin]);
 
   const bootProgress =
     15 +
@@ -511,9 +710,18 @@ export default function App() {
         : "Tudo carregado!";
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#050505] text-zinc-100 overflow-hidden border border-white/[0.09]">
-      {showIntro && (
+    <div
+      className={`h-screen w-screen flex flex-col bg-[#050505] text-zinc-100 overflow-hidden border border-white/[0.09] ${
+        showIntro ? "" : "app-reveal"
+      }`}
+    >
+      {showIntro && !splashReady && <div className="fixed inset-0 z-50 bg-[#050505]" />}
+      {showIntro && splashReady && (
         <IntroSplash
+          quick={!fullIntroRef.current}
+          onUpdateAttempted={() => {
+            updateAttemptedRef.current = true;
+          }}
           username={windowsUsername}
           appVersion={appVersion}
           bootProgress={bootProgress}
@@ -538,7 +746,8 @@ export default function App() {
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <Sidebar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={selectTab}
+          onOpenPalette={() => setPaletteOpen(true)}
           hardware={hardware}
           selectedAppsCount={selectedAppIds.size}
           gamesCount={profile.games.length}
@@ -617,7 +826,7 @@ export default function App() {
                 setProfile((prev) => ({ ...prev, games: nextGames }))
               }
               onRunGameAction={handleRunGameAction}
-              onOpenSettings={() => setActiveTab("settings")}
+              onOpenSettings={() => selectTab("settings")}
               onNotify={pushToast}
             />
           )}
@@ -680,10 +889,14 @@ export default function App() {
         onClear={() => setLogs([])}
       />
 
-      {/* Monochrome Toast Notification */}
+      <CommandPalette open={paletteOpen} commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
+
+      {/* Monochrome Toast Notification (embaixo à direita: não cobre os botões do cabeçalho) */}
       {toast && (
         <div
-          className={`fixed top-14 right-5 z-50 max-w-sm px-4 py-2.5 rounded-xl border text-xs font-medium shadow-[0_12px_40px_rgba(0,0,0,0.85)] backdrop-blur-xl transition-all animate-view-enter ${
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-12 right-5 z-[55] max-w-sm px-4 py-2.5 rounded-xl border text-xs font-medium shadow-[0_12px_40px_rgba(0,0,0,0.85)] backdrop-blur-xl transition-all animate-view-enter ${
             toast.kind === "success"
               ? "bg-white text-black border-white font-semibold"
               : toast.kind === "error"

@@ -5,6 +5,7 @@ import {
   Gamepad2,
   HardDrive,
   RefreshCw,
+  Search,
   Settings,
   SlidersHorizontal,
   Sparkles,
@@ -14,6 +15,7 @@ import type { HardwareInfo, TabId } from "../types";
 interface SidebarProps {
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
+  onOpenPalette: () => void;
   hardware: HardwareInfo | null;
   selectedAppsCount: number;
   gamesCount: number;
@@ -23,6 +25,7 @@ interface SidebarProps {
 export function Sidebar({
   activeTab,
   onSelectTab,
+  onOpenPalette,
   hardware,
   selectedAppsCount,
   gamesCount,
@@ -101,17 +104,31 @@ export function Sidebar({
   return (
     <aside className="w-[218px] shrink-0 bg-[#080809] border-r border-white/[0.07] flex flex-col justify-between p-2.5">
       <nav className="space-y-0.5 pt-1">
+        <button
+          onClick={onOpenPalette}
+          title="Buscar abas e ações (Ctrl+K)"
+          className="w-full mb-2 flex items-center gap-2 px-2.5 py-2 rounded-lg border border-white/[0.08] bg-white/[0.025] text-zinc-400 hover:text-zinc-100 hover:border-white/20 hover:bg-white/[0.05] transition-colors duration-150 cursor-pointer"
+        >
+          <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span className="text-[12.5px] flex-1 text-left">Buscar…</span>
+          <kbd className="text-[10.5px] font-mono-code text-zinc-500 border border-white/10 rounded px-1 py-px">
+            Ctrl K
+          </kbd>
+        </button>
+
         <div className="px-2.5 pb-2 text-[10px] font-mono-code uppercase tracking-[0.14em] text-zinc-600">
           Workspace
         </div>
 
-        {navItems.map((item) => {
+        {navItems.map((item, index) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
             <button
               key={item.id}
               onClick={() => onSelectTab(item.id)}
+              title={`${item.label} (Ctrl+${index + 1})`}
+              aria-current={active ? "page" : undefined}
               className={`relative w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg text-left transition-all duration-150 cursor-pointer group ${
                 active
                   ? "bg-white/[0.08] text-white"

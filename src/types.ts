@@ -140,6 +140,10 @@ export interface UserProfile {
   remoteSyncUrl?: string | null;
   customInstallDir?: string | null;
   onboardingDone?: boolean;
+  /** Última aba aberta (restaurada na próxima abertura). */
+  lastTab?: TabId | null;
+  /** Data local (AAAA-MM-DD) da última abertura com a animação completa. */
+  lastFullIntroDate?: string | null;
   apps: AppItem[];
   games: GameGuide[];
   customFiles: CustomFileTask[];

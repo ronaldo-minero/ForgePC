@@ -46,6 +46,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | :--- | :--- |
 | `src/data/defaultProfile.ts` | Perfil inicial (`DEFAULT_PROFILE`), catálogo de apps (`APP_CATEGORIES`, apps winget/GitHub), guias padrão de jogos, tarefas de arquivos e catálogo completo de `TWEAKS_CATALOG`. |
 | `src/data/aiSkills.ts` | Catálogo de skills de IA (`AI_SKILLS_CATALOG`), alvos suportados (`AI_AGENT_TARGETS`) e geradores de prompt de instalação. |
+| `src/data/navigation.ts` | Ordem das abas (`TAB_ORDER`, usada por **Ctrl+1…9**), rótulos/palavras-chave da paleta e `normalizeSearch`. |
 | `src/data/vencordConfig.ts` | JSON pronto (`VENCORD_SETTINGS_JSON`) para aplicar configuração personalizada do Vencord no Discord. |
 
 ### `src/components/` — Interface e Abas
@@ -55,7 +56,9 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `Sidebar.tsx` | Menu lateral fixo (`218px`) com as 9 abas, badges dinâmicos e cartão inferior de telemetria resumida (`SYS // LOCAL`: CPU, GPU, RAM, Build Windows). |
 | `SpotlightCard.tsx` | Card reutilizável com efeito de brilho especular que segue o cursor (`--mx`, `--my`) sobre `.mono-card`. |
 | `ConsoleDrawer.tsx` | Gaveta inferior expansível de logs em tempo real (`task-log`) com indicador de tarefa rodando, progresso e botão limpar. |
-| `IntroSplash.tsx` | Tela de abertura animada com SVG, boas-vindas ao usuário do Windows, onboarding inicial e checagem automática de atualização do ForgePC. |
+| `IntroSplash.tsx` | Tela de abertura: ato da forja (faíscas, impacto do raio, onda de choque, título decodificado), versão curta (~1,5s) fora da 1ª abertura do dia, onboarding e atualização automática obrigatória. Tempos dos efeitos guiados por `--strike`. |
+| `ForgeSparks.tsx` | Canvas de partículas da abertura (convergência, explosão no impacto e brasas); para sozinho e respeita `prefers-reduced-motion`. |
+| `CommandPalette.tsx` | Paleta de comandos **Ctrl+K**: busca sem acentos por abas e ações rápidas (RAM, ponto de restauração, reescanear, atualizar, pasta de dados, Admin). |
 | `OverviewTab.tsx` | Aba **Hardware & Início**: cards interativos de CPU/GPU/RAM/Discos com painel expansível de métricas ao vivo (2s), periféricos agrupados por marca, presets rápidos (`Essencial`, `Gamer`, `Dev`) e recomendações automáticas de drivers. |
 | `StorageTab.tsx` | Aba **Armazenamento**: seletor de discos/pastas, mapa visual treemap estilo **SpaceSniffer**, navegação por breadcrumbs/duplo clique, menu de contexto (botão direito), filtros rápidos, painel inspetor + aba **Maiores Arquivos** + aba **Lista** com seleção em lote e modal de confirmação de limpeza segura. |
 | `AppsTab.tsx` | Aba **Aplicativos**: busca, filtro por categoria, seleção múltipla, definição de diretório de instalação customizado, adição/remoção de apps no perfil e fila de instalação. |
@@ -122,7 +125,7 @@ Criada automaticamente ao lado de `ForgePC.exe` (ou em `%APPDATA%\ForgePC` se a 
 
 | Caminho | Uso |
 | :--- | :--- |
-| `ForgePC_Data/profile.json` | Perfil do usuário (apps personalizados, jogos, dotfiles, tweaks aplicados, pasta de instalação customizada, flag `onboardingDone`). |
+| `ForgePC_Data/profile.json` | Perfil do usuário (apps personalizados, jogos, dotfiles, tweaks aplicados, pasta de instalação customizada, flag `onboardingDone`, `lastTab` e `lastFullIntroDate`). |
 | `ForgePC_Data/downloads/` | Instaladores baixados temporariamente (apps diretos, driver NVIDIA WHQL, etc.). |
 | `ForgePC_Data/backups/` | Backups automáticos (áudio original GTA V, keybinds `user.xml`, etc.). |
 | `ForgePC_Data/plugins/fivem_pack.zip` | Plugin opcional do pacote FiveM baixado sob demanda. |
