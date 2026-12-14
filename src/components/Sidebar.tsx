@@ -3,6 +3,7 @@ import {
   Download,
   FileCode2,
   Gamepad2,
+  HardDrive,
   RefreshCw,
   Settings,
   SlidersHorizontal,
@@ -41,6 +42,12 @@ export function Sidebar({
       badge: hardware ? hardware.recommendations.length : undefined,
     },
     {
+      id: "storage",
+      label: "Armazenamento",
+      icon: HardDrive,
+      badge: hardware && hardware.disks.length > 0 ? hardware.disks.length : undefined,
+    },
+    {
       id: "apps",
       label: "Aplicativos",
       icon: Download,
@@ -71,7 +78,7 @@ export function Sidebar({
     },
     {
       id: "updater",
-      label: "Atualizador",
+      label: "Drivers & Updates",
       icon: RefreshCw,
       badge: upgradesCount > 0 ? upgradesCount : undefined,
       highlightBadge: upgradesCount > 0,

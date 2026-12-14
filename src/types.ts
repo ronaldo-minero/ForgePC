@@ -1,5 +1,6 @@
 export type TabId =
   | "overview"
+  | "storage"
   | "apps"
   | "games"
   | "files"
@@ -387,4 +388,182 @@ export interface TweakDefinition {
   needsAdmin: boolean;
   description: string;
   reversible: boolean;
+}
+
+// ============================================================
+// Storage Analyzer (SpaceSniffer-style Treemap & Cleaner)
+// ============================================================
+
+export interface StorageDriveInfo {
+  rootPath: string;
+  driveLetter: string;
+  label: string;
+  fileSystem: string;
+  driveType: string;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes: number;
+  isSystemDrive: boolean;
+}
+
+export type StorageFileCategory =
+  | "folder"
+  | "video"
+  | "archive"
+  | "installer"
+  | "game"
+  | "image"
+  | "audio"
+  | "code"
+  | "cache"
+  | "system"
+  | "other"
+  | "grouped"
+  | "free";
+
+export interface StorageNodeDto {
+  name: string;
+  path: string;
+  isDir: boolean;
+  sizeBytes: number;
+  fileCount: number;
+  dirCount: number;
+  ext: string;
+  category: StorageFileCategory | string;
+  modifiedTs: number;
+  protection: "safe" | "caution" | "protected" | string;
+  protectionReason?: string | null;
+  isGrouped: boolean;
+  groupedCount: number;
+  children: StorageNodeDto[];
+}
+
+export interface StorageBreadcrumb {
+  name: string;
+  path: string;
+  sizeBytes: number;
+}
+
+export interface StorageExtensionStat {
+  category: string;
+  label: string;
+  sizeBytes: number;
+  fileCount: number;
+  percent: number;
+}
+
+export interface StorageSubtreeResponse {
+  scanId: number;
+  scanRoot: string;
+  currentPath: string;
+  rootNode: StorageNodeDto;
+  breadcrumbs: StorageBreadcrumb[];
+  directChildren: StorageNodeDto[];
+  largestFiles: StorageNodeDto[];
+  categoryStats: StorageExtensionStat[];
+  totalScannedBytes: number;
+  totalScannedFiles: number;
+  totalScannedDirs: number;
+  skippedDirs: number;
+  driveTotalBytes: number;
+  driveFreeBytes: number;
+  scanDurationMs: number;
+  filterApplied: boolean;
+}
+
+export interface StorageScanProgress {
+  scanId: number;
+  rootPath: string;
+  scannedBytes: number;
+  scannedFiles: number;
+  scannedDirs: number;
+  skippedDirs: number;
+  currentPath: string;
+  elapsedMs: number;
+  done: boolean;
+  cancelled: boolean;
+  previewRoot?: StorageNodeDto | null;
+}
+
+export interface StorageDeleteResult {
+  ok: boolean;
+  deletedCount: number;
+  failedCount: number;
+  freedBytes: number;
+  permanent: boolean;
+  deletedPaths: string[];
+  errors: string[];
+  message: string;
+  driveFreeBytes: number;
+}
+
+// ============================================================
+// Drivers & BIOS Update Checker / Installer
+// ============================================================
+
+export interface BiosUpdateInfo {
+  motherboardVendor: string;
+  motherboardModel: string;
+  cleanModel: string;
+  biosVendor: string;
+  currentVersion: string;
+  releaseDate: string;
+  ageDays?: number | null;
+  biosMode: string;
+  secureBootEnabled?: boolean | null;
+  tpmPresent?: boolean | null;
+  tpmVersion?: string | null;
+  status: "update_available" | "up_to_date" | "check_recommended" | "recent" | string;
+  checkSource: "windows_update_capsule" | "asus_api" | "age_heuristic" | string;
+  latestVersion?: string | null;
+  latestDate?: string | null;
+  latestNotes?: string | null;
+  downloadUrl?: string | null;
+  supportPageUrl: string;
+  wuaUpdateId?: string | null;
+  summaryMessage: string;
+}
+
+export interface DriverUpdateItem {
+  id: string;
+  name: string;
+  category: string;
+  manufacturer: string;
+  currentVersion?: string | null;
+  availableVersion: string;
+  releaseDate?: string | null;
+  sizeMb: number;
+  source: "nvidia_official" | "windows_update" | "vendor_page" | string;
+  downloadUrl?: string | null;
+  wuaUpdateId?: string | null;
+  isBiosFirmware: boolean;
+  notes?: string | null;
+}
+
+export interface InstalledDriverItem {
+  deviceName: string;
+  category: string;
+  manufacturer: string;
+  version: string;
+  driverDate: string;
+  ageDays?: number | null;
+  isOld: boolean;
+}
+
+export interface DriverBiosScanReport {
+  bios: BiosUpdateInfo;
+  pendingUpdates: DriverUpdateItem[];
+  installedDrivers: InstalledDriverItem[];
+  wuaCheckedOk: boolean;
+  wuaError?: string | null;
+  gpuCheckedOk: boolean;
+  scannedAt: string;
+}
+
+export interface DriverDownloadProgress {
+  driverId: string;
+  percent: number;
+  downloadedMb: number;
+  totalMb: number;
+  stage: "downloading" | "launching" | "done" | string;
 }

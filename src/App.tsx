@@ -8,6 +8,7 @@ import { OverviewTab } from "./components/OverviewTab";
 import { SettingsTab } from "./components/SettingsTab";
 import { Sidebar } from "./components/Sidebar";
 import { SkillsTab } from "./components/SkillsTab";
+import { StorageTab } from "./components/StorageTab";
 import { TitleBar } from "./components/TitleBar";
 import { TweaksTab } from "./components/TweaksTab";
 import { UpdaterTab } from "./components/UpdaterTab";
@@ -543,6 +544,8 @@ export default function App() {
             />
           )}
 
+          {activeTab === "storage" && <StorageTab onNotify={pushToast} />}
+
           {activeTab === "apps" && (
             <AppsTab
               apps={profile.apps}
@@ -637,6 +640,7 @@ export default function App() {
           {activeTab === "updater" && (
             <UpdaterTab
               appVersion={appVersion}
+              isAdmin={hardware?.isAdmin ?? false}
               selfUpdate={selfUpdateInfo}
               onSelfUpdateInfo={setSelfUpdateInfo}
               upgrades={upgrades}

@@ -7,6 +7,8 @@ import type {
   AppItem,
   CustomFileTask,
   DnsBenchResult,
+  DriverBiosScanReport,
+  DriverDownloadProgress,
   FivemCacheStatus,
   FivemGraphicsStatus,
   FivemKeybindsStatus,
@@ -26,6 +28,10 @@ import type {
   SelfUpdateInfo,
   SelfUpdateProgress,
   StartupItem,
+  StorageDeleteResult,
+  StorageDriveInfo,
+  StorageScanProgress,
+  StorageSubtreeResponse,
   TaskLogEvent,
   TaskResult,
   ValorantDisplayStatus,
@@ -858,4 +864,444 @@ export async function subscribeTaskLogs(
 ): Promise<UnlistenFn> {
   if (!isTauriEnv()) return () => {};
   return listen<TaskLogEvent>("task-log", (event) => cb(event.payload));
+}
+
+// ============================================================
+// Storage Analyzer (SpaceSniffer-style Treemap & Cleaner)
+// ============================================================
+
+export async function listStorageDrives(): Promise<StorageDriveInfo[]> {
+  if (!isTauriEnv()) {
+    return [
+      {
+        rootPath: "C:\\",
+        driveLetter: "C:",
+        label: "NVMe Sistema",
+        fileSystem: "NTFS",
+        driveType: "Local",
+        totalBytes: 1_000_204_886_016,
+        freeBytes: 312_400_000_000,
+        usedBytes: 687_804_886_016,
+        isSystemDrive: true,
+      },
+      {
+        rootPath: "D:\\",
+        driveLetter: "D:",
+        label: "Jogos & Mídia",
+        fileSystem: "NTFS",
+        driveType: "Local",
+        totalBytes: 2_000_398_934_016,
+        freeBytes: 745_200_000_000,
+        usedBytes: 1_255_198_934_016,
+        isSystemDrive: false,
+      },
+    ];
+  }
+  return invoke<StorageDriveInfo[]>("list_storage_drives");
+}
+
+export async function scanStorageDisk(
+  rootPath: string,
+  forceRescan = false
+): Promise<StorageSubtreeResponse> {
+  if (!isTauriEnv()) {
+    const gb = 1_073_741_824;
+    const mockRoot = {
+      name: rootPath.replace(/\\$/, ""),
+      path: rootPath,
+      isDir: true,
+      sizeBytes: Math.round(520 * gb),
+      fileCount: 148200,
+      dirCount: 18420,
+      ext: "",
+      category: "folder" as const,
+      modifiedTs: 0,
+      protection: "protected" as const,
+      protectionReason: "Raiz do escaneamento.",
+      isGrouped: false,
+      groupedCount: 0,
+      children: [
+        {
+          name: "Program Files (x86)",
+          path: `${rootPath}Program Files (x86)`,
+          isDir: true,
+          sizeBytes: Math.round(215 * gb),
+          fileCount: 42300,
+          dirCount: 3100,
+          ext: "",
+          category: "folder" as const,
+          modifiedTs: 0,
+          protection: "protected" as const,
+          protectionReason: "Pasta estrutural crítica do Windows.",
+          isGrouped: false,
+          groupedCount: 0,
+          children: [
+            {
+              name: "Steam",
+              path: `${rootPath}Program Files (x86)\\Steam`,
+              isDir: true,
+              sizeBytes: Math.round(182 * gb),
+              fileCount: 28400,
+              dirCount: 1920,
+              ext: "",
+              category: "folder" as const,
+              modifiedTs: 0,
+              protection: "caution" as const,
+              protectionReason: "Pasta de aplicativo instalado.",
+              isGrouped: false,
+              groupedCount: 0,
+              children: [],
+            },
+            {
+              name: "Epic Games",
+              path: `${rootPath}Program Files (x86)\\Epic Games`,
+              isDir: true,
+              sizeBytes: Math.round(33 * gb),
+              fileCount: 9100,
+              dirCount: 840,
+              ext: "",
+              category: "folder" as const,
+              modifiedTs: 0,
+              protection: "caution" as const,
+              protectionReason: "Pasta de aplicativo instalado.",
+              isGrouped: false,
+              groupedCount: 0,
+              children: [],
+            },
+          ],
+        },
+        {
+          name: "Users",
+          path: `${rootPath}Users`,
+          isDir: true,
+          sizeBytes: Math.round(168 * gb),
+          fileCount: 61000,
+          dirCount: 8200,
+          ext: "",
+          category: "folder" as const,
+          modifiedTs: 0,
+          protection: "protected" as const,
+          protectionReason: "Pasta estrutural crítica do Windows.",
+          isGrouped: false,
+          groupedCount: 0,
+          children: [
+            {
+              name: "Videos",
+              path: `${rootPath}Users\\ronal\\Videos`,
+              isDir: true,
+              sizeBytes: Math.round(74 * gb),
+              fileCount: 240,
+              dirCount: 18,
+              ext: "",
+              category: "folder" as const,
+              modifiedTs: 0,
+              protection: "safe" as const,
+              protectionReason: null,
+              isGrouped: false,
+              groupedCount: 0,
+              children: [],
+            },
+            {
+              name: "Downloads",
+              path: `${rootPath}Users\\ronal\\Downloads`,
+              isDir: true,
+              sizeBytes: Math.round(52 * gb),
+              fileCount: 840,
+              dirCount: 45,
+              ext: "",
+              category: "folder" as const,
+              modifiedTs: 0,
+              protection: "safe" as const,
+              protectionReason: null,
+              isGrouped: false,
+              groupedCount: 0,
+              children: [],
+            },
+            {
+              name: "AppData",
+              path: `${rootPath}Users\\ronal\\AppData`,
+              isDir: true,
+              sizeBytes: Math.round(42 * gb),
+              fileCount: 54000,
+              dirCount: 7900,
+              ext: "",
+              category: "folder" as const,
+              modifiedTs: 0,
+              protection: "safe" as const,
+              protectionReason: null,
+              isGrouped: false,
+              groupedCount: 0,
+              children: [],
+            },
+          ],
+        },
+        {
+          name: "Windows",
+          path: `${rootPath}Windows`,
+          isDir: true,
+          sizeBytes: Math.round(44 * gb),
+          fileCount: 38000,
+          dirCount: 6500,
+          ext: "",
+          category: "folder" as const,
+          modifiedTs: 0,
+          protection: "protected" as const,
+          protectionReason: "Pasta estrutural crítica do Windows.",
+          isGrouped: false,
+          groupedCount: 0,
+          children: [],
+        },
+        {
+          name: "GTA_RP_Clip_4K.mp4",
+          path: `${rootPath}GTA_RP_Clip_4K.mp4`,
+          isDir: false,
+          sizeBytes: Math.round(28 * gb),
+          fileCount: 1,
+          dirCount: 0,
+          ext: "mp4",
+          category: "video" as const,
+          modifiedTs: 0,
+          protection: "safe" as const,
+          protectionReason: null,
+          isGrouped: false,
+          groupedCount: 0,
+          children: [],
+        },
+        {
+          name: "backup_antigo.zip",
+          path: `${rootPath}backup_antigo.zip`,
+          isDir: false,
+          sizeBytes: Math.round(19 * gb),
+          fileCount: 1,
+          dirCount: 0,
+          ext: "zip",
+          category: "archive" as const,
+          modifiedTs: 0,
+          protection: "safe" as const,
+          protectionReason: null,
+          isGrouped: false,
+          groupedCount: 0,
+          children: [],
+        },
+      ],
+    };
+    return {
+      scanId: 1,
+      scanRoot: rootPath,
+      currentPath: rootPath,
+      rootNode: mockRoot,
+      breadcrumbs: [{ name: mockRoot.name, path: rootPath, sizeBytes: mockRoot.sizeBytes }],
+      directChildren: mockRoot.children,
+      largestFiles: mockRoot.children.filter((c) => !c.isDir),
+      categoryStats: [
+        { category: "game", label: "Dados de Jogos", sizeBytes: Math.round(215 * gb), fileCount: 35000, percent: 45 },
+        { category: "video", label: "Vídeos & Clipes", sizeBytes: Math.round(102 * gb), fileCount: 241, percent: 22 },
+        { category: "archive", label: "Compactados & ISOs", sizeBytes: Math.round(71 * gb), fileCount: 112, percent: 15 },
+      ],
+      totalScannedBytes: mockRoot.sizeBytes,
+      totalScannedFiles: mockRoot.fileCount,
+      totalScannedDirs: mockRoot.dirCount,
+      skippedDirs: 4,
+      driveTotalBytes: 1_000_204_886_016,
+      driveFreeBytes: 312_400_000_000,
+      scanDurationMs: 1420,
+      filterApplied: false,
+    };
+  }
+  return invoke<StorageSubtreeResponse>("scan_storage_disk", { rootPath, forceRescan });
+}
+
+export async function cancelStorageScan(): Promise<void> {
+  if (!isTauriEnv()) return;
+  return invoke<void>("cancel_storage_scan");
+}
+
+export async function getStorageSubtree(params: {
+  scanRoot: string;
+  targetPath: string;
+  maxDepth?: number;
+  searchQuery?: string | null;
+  categoryFilter?: string | null;
+  minSizeBytes?: number | null;
+}): Promise<StorageSubtreeResponse> {
+  if (!isTauriEnv()) {
+    return scanStorageDisk(params.scanRoot, false);
+  }
+  return invoke<StorageSubtreeResponse>("get_storage_subtree", {
+    scanRoot: params.scanRoot,
+    targetPath: params.targetPath,
+    maxDepth: params.maxDepth ?? 2,
+    searchQuery: params.searchQuery ?? null,
+    categoryFilter: params.categoryFilter ?? null,
+    minSizeBytes: params.minSizeBytes ?? null,
+  });
+}
+
+export async function deleteStorageItems(
+  scanRoot: string,
+  paths: string[],
+  permanent: boolean
+): Promise<StorageDeleteResult> {
+  if (!isTauriEnv()) {
+    return {
+      ok: true,
+      deletedCount: paths.length,
+      failedCount: 0,
+      freedBytes: 2_147_483_648,
+      permanent,
+      deletedPaths: paths,
+      errors: [],
+      message: `[Preview] ${paths.length} item(ns) limpo(s).`,
+      driveFreeBytes: 315_000_000_000,
+    };
+  }
+  return invoke<StorageDeleteResult>("delete_storage_items", {
+    scanRoot,
+    paths,
+    permanent,
+  });
+}
+
+export async function revealStorageInExplorer(path: string): Promise<void> {
+  if (!isTauriEnv()) return;
+  return invoke<void>("reveal_storage_in_explorer", { path });
+}
+
+export async function emptyStorageRecycleBin(driveRoot?: string | null): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: "[Preview] Lixeira esvaziada." };
+  }
+  return invoke<TaskResult>("empty_storage_recycle_bin", { driveRoot: driveRoot ?? null });
+}
+
+export async function pickStorageFolderDialog(): Promise<string | null> {
+  if (!isTauriEnv()) return null;
+  const selected = await openDialog({
+    directory: true,
+    multiple: false,
+    title: "Selecionar pasta para analisar espaço",
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function subscribeStorageScanProgress(
+  handler: (ev: StorageScanProgress) => void
+): Promise<UnlistenFn> {
+  if (!isTauriEnv()) return () => {};
+  return listen<StorageScanProgress>("storage-scan-progress", (e) => handler(e.payload));
+}
+
+// ============================================================
+// Drivers & BIOS Update Checker / Installer
+// ============================================================
+
+export async function scanDriversAndBios(): Promise<DriverBiosScanReport> {
+  if (!isTauriEnv()) {
+    return {
+      bios: {
+        motherboardVendor: "Gigabyte Technology Co., Ltd.",
+        motherboardModel: "A320M-S2H-CF",
+        cleanModel: "A320M-S2H",
+        biosVendor: "American Megatrends Inc.",
+        currentVersion: "F56a",
+        releaseDate: "2022-07-27",
+        ageDays: 1600,
+        biosMode: "UEFI",
+        secureBootEnabled: true,
+        tpmPresent: true,
+        tpmVersion: "2.0",
+        status: "check_recommended",
+        checkSource: "age_heuristic",
+        latestVersion: null,
+        latestDate: null,
+        latestNotes: null,
+        downloadUrl: null,
+        supportPageUrl: "https://www.gigabyte.com/br/Search?kw=A320M-S2H",
+        wuaUpdateId: null,
+        summaryMessage:
+          "BIOS F56a tem 4.4 ano(s) (2022-07-27). Nenhum firmware pendente no Windows Update — recomenda-se conferir se há versão mais nova no site oficial da Gigabyte.",
+      },
+      pendingUpdates: [
+        {
+          id: "nvidia-grd-621.47",
+          name: "NVIDIA GeForce Game Ready (NVIDIA GeForce RTX 4060)",
+          category: "GPU",
+          manufacturer: "NVIDIA",
+          currentVersion: "621.01",
+          availableVersion: "621.47",
+          releaseDate: "2026 dezembro 1",
+          sizeMb: 1065,
+          source: "nvidia_official",
+          downloadUrl: "https://us.download.nvidia.com/Windows/621.47/621.47-desktop-win10-win11-64bit-international-dch-whql.exe",
+          wuaUpdateId: null,
+          isBiosFirmware: false,
+          notes: "Driver oficial WHQL Game Ready direto dos servidores da NVIDIA.",
+        },
+      ],
+      installedDrivers: [
+        {
+          deviceName: "NVIDIA GeForce RTX 4060",
+          category: "GPU",
+          manufacturer: "NVIDIA",
+          version: "32.0.16.2101",
+          driverDate: "2026-10-15",
+          ageDays: 59,
+          isOld: false,
+        },
+        {
+          deviceName: "Realtek PCIe GbE Family Controller",
+          category: "Rede",
+          manufacturer: "Realtek",
+          version: "10.68.815.2023",
+          driverDate: "2023-08-15",
+          ageDays: 1216,
+          isOld: true,
+        },
+      ],
+      wuaCheckedOk: true,
+      wuaError: null,
+      gpuCheckedOk: true,
+      scannedAt: "20:45:00",
+    };
+  }
+  return invoke<DriverBiosScanReport>("scan_drivers_and_bios");
+}
+
+export async function installWindowsDriverUpdates(
+  updateIds: string[]
+): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return {
+      ok: true,
+      message: `[Preview] ${updateIds.length || "Todos os"} driver(s) instalados via Windows Update.`,
+    };
+  }
+  return invoke<TaskResult>("install_windows_driver_updates", { updateIds });
+}
+
+export async function downloadAndRunDriverInstaller(params: {
+  driverId: string;
+  name: string;
+  url: string;
+  version: string;
+}): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return {
+      ok: true,
+      message: `[Preview] Instalador ${params.name} (${params.version}) aberto.`,
+    };
+  }
+  return invoke<TaskResult>("download_and_run_driver_installer", {
+    driverId: params.driverId,
+    name: params.name,
+    url: params.url,
+    version: params.version,
+  });
+}
+
+export async function subscribeDriverDownloadProgress(
+  handler: (ev: DriverDownloadProgress) => void
+): Promise<UnlistenFn> {
+  if (!isTauriEnv()) return () => {};
+  return listen<DriverDownloadProgress>("driver-download-progress", (e) => handler(e.payload));
 }

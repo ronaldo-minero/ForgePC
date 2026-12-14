@@ -444,3 +444,190 @@ pub struct FivemKeybindsStatus {
     pub backup_available: bool,
     pub entries: Vec<KeybindEntry>,
 }
+
+// ============================================================
+// Storage Analyzer (SpaceSniffer-style Treemap & Cleaner)
+// ============================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageDriveInfo {
+    pub root_path: String,     // e.g. "C:\\"
+    pub drive_letter: String,  // e.g. "C:"
+    pub label: String,         // e.g. "NVMe Sistema"
+    pub file_system: String,   // e.g. "NTFS"
+    pub drive_type: String,    // "Local" | "Removível" | "Rede" | "Outro"
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    pub used_bytes: u64,
+    pub is_system_drive: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageNodeDto {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+    pub file_count: u64,
+    pub dir_count: u64,
+    pub ext: String,
+    pub category: String,      // "folder" | "video" | "archive" | "installer" | "game" | "image" | "audio" | "code" | "cache" | "system" | "other" | "grouped"
+    pub modified_ts: u64,
+    pub protection: String,    // "safe" | "caution" | "protected"
+    pub protection_reason: Option<String>,
+    pub is_grouped: bool,      // true for synthetic "Outros X itens" bucket
+    pub grouped_count: u64,
+    pub children: Vec<StorageNodeDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageBreadcrumb {
+    pub name: String,
+    pub path: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageExtensionStat {
+    pub category: String,
+    pub label: String,
+    pub size_bytes: u64,
+    pub file_count: u64,
+    pub percent: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageSubtreeResponse {
+    pub scan_id: u64,
+    pub scan_root: String,
+    pub current_path: String,
+    pub root_node: StorageNodeDto,
+    pub breadcrumbs: Vec<StorageBreadcrumb>,
+    pub direct_children: Vec<StorageNodeDto>,
+    pub largest_files: Vec<StorageNodeDto>,
+    pub category_stats: Vec<StorageExtensionStat>,
+    pub total_scanned_bytes: u64,
+    pub total_scanned_files: u64,
+    pub total_scanned_dirs: u64,
+    pub skipped_dirs: u64,
+    pub drive_total_bytes: u64,
+    pub drive_free_bytes: u64,
+    pub scan_duration_ms: u64,
+    pub filter_applied: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageScanProgress {
+    pub scan_id: u64,
+    pub root_path: String,
+    pub scanned_bytes: u64,
+    pub scanned_files: u64,
+    pub scanned_dirs: u64,
+    pub skipped_dirs: u64,
+    pub current_path: String,
+    pub elapsed_ms: u64,
+    pub done: bool,
+    pub cancelled: bool,
+    pub preview_root: Option<StorageNodeDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageDeleteResult {
+    pub ok: bool,
+    pub deleted_count: usize,
+    pub failed_count: usize,
+    pub freed_bytes: u64,
+    pub permanent: bool,
+    pub deleted_paths: Vec<String>,
+    pub errors: Vec<String>,
+    pub message: String,
+    pub drive_free_bytes: u64,
+}
+
+// ============================================================
+// Drivers & BIOS Update Checker / Installer
+// ============================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BiosUpdateInfo {
+    pub motherboard_vendor: String,
+    pub motherboard_model: String,
+    pub clean_model: String,
+    pub bios_vendor: String,
+    pub current_version: String,
+    pub release_date: String,         // "YYYY-MM-DD" or "N/D"
+    pub age_days: Option<u64>,
+    pub bios_mode: String,            // "UEFI" | "Legacy" | "Desconhecido"
+    pub secure_boot_enabled: Option<bool>,
+    pub tpm_present: Option<bool>,
+    pub tpm_version: Option<String>,
+    pub status: String,               // "update_available" | "up_to_date" | "check_recommended" | "recent"
+    pub check_source: String,         // "windows_update_capsule" | "asus_api" | "age_heuristic"
+    pub latest_version: Option<String>,
+    pub latest_date: Option<String>,
+    pub latest_notes: Option<String>,
+    pub download_url: Option<String>,
+    pub support_page_url: String,
+    pub wua_update_id: Option<String>,
+    pub summary_message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriverUpdateItem {
+    pub id: String,
+    pub name: String,
+    pub category: String,             // "GPU" | "BIOS / Firmware" | "Rede" | "Áudio" | "Chipset" | "Bluetooth" | "Armazenamento" | "Periférico" | "Sistema"
+    pub manufacturer: String,
+    pub current_version: Option<String>,
+    pub available_version: String,
+    pub release_date: Option<String>,
+    pub size_mb: f64,
+    pub source: String,               // "nvidia_official" | "windows_update" | "vendor_page"
+    pub download_url: Option<String>,
+    pub wua_update_id: Option<String>,
+    pub is_bios_firmware: bool,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledDriverItem {
+    pub device_name: String,
+    pub category: String,
+    pub manufacturer: String,
+    pub version: String,
+    pub driver_date: String,
+    pub age_days: Option<u64>,
+    pub is_old: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriverBiosScanReport {
+    pub bios: BiosUpdateInfo,
+    pub pending_updates: Vec<DriverUpdateItem>,
+    pub installed_drivers: Vec<InstalledDriverItem>,
+    pub wua_checked_ok: bool,
+    pub wua_error: Option<String>,
+    pub gpu_checked_ok: bool,
+    pub scanned_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriverDownloadProgress {
+    pub driver_id: String,
+    pub percent: u8,
+    pub downloaded_mb: f64,
+    pub total_mb: f64,
+    pub stage: String, // "downloading" | "launching" | "done"
+}

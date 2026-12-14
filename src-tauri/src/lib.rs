@@ -1,6 +1,7 @@
 mod device_watcher;
 mod display_nvidia;
 mod dns_bench;
+mod drivers_bios;
 mod fivem_keybinds;
 mod fivem_mods;
 mod fivem_reshade;
@@ -12,14 +13,16 @@ mod plugins_manager;
 mod self_updater;
 mod start_menu;
 mod startup_manager;
+mod storage_scanner;
 mod system_ops;
 
 use models::{
-    ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, FivemCacheStatus, FivemGraphicsStatus,
-    FivemKeybindsStatus, FivemPluginStatus, GameModAction, HardwareInfo, KeybindEntry,
-    KsGraphicStatus, LivePerfSnapshot, MouseBatteryInfo, PeripheralBatteries, PortablePaths,
-    RamCleanResult, ReShadeConfig, ReShadeStatus, SelfUpdateInfo, StartupItem, TaskResult,
-    UserProfile, ValorantDisplayStatus, WingetUpgradeItem,
+    ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, DriverBiosScanReport,
+    FivemCacheStatus, FivemGraphicsStatus, FivemKeybindsStatus, FivemPluginStatus, GameModAction,
+    HardwareInfo, KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MouseBatteryInfo,
+    PeripheralBatteries, PortablePaths, RamCleanResult, ReShadeConfig, ReShadeStatus,
+    SelfUpdateInfo, StartupItem, StorageDeleteResult, StorageDriveInfo, StorageSubtreeResponse,
+    TaskResult, UserProfile, ValorantDisplayStatus, WingetUpgradeItem,
 };
 use std::fs;
 use tauri::AppHandle;
@@ -669,6 +672,128 @@ fn restore_fivem_keybinds_backup(app: AppHandle) -> TaskResult {
     fivem_keybinds::restore_fivem_keybinds_backup(&app)
 }
 
+#[tauri::command]
+async fn list_storage_drives() -> Vec<StorageDriveInfo> {
+    tokio::task::spawn_blocking(storage_scanner::list_storage_drives)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn scan_storage_disk(
+    app: AppHandle,
+    root_path: String,
+    force_rescan: Option<bool>,
+) -> Result<StorageSubtreeResponse, String> {
+    let force = force_rescan.unwrap_or(false);
+    tokio::task::spawn_blocking(move || storage_scanner::scan_disk_blocking(&app, &root_path, force))
+        .await
+        .map_err(|e| format!("Erro na thread de varredura: {}", e))?
+}
+
+#[tauri::command]
+fn cancel_storage_scan() {
+    storage_scanner::cancel_active_scan();
+}
+
+#[tauri::command]
+async fn get_storage_subtree(
+    scan_root: String,
+    target_path: String,
+    max_depth: Option<u8>,
+    search_query: Option<String>,
+    category_filter: Option<String>,
+    min_size_bytes: Option<u64>,
+) -> Result<StorageSubtreeResponse, String> {
+    let depth = max_depth.unwrap_or(2);
+    tokio::task::spawn_blocking(move || {
+        storage_scanner::get_storage_subtree(
+            &scan_root,
+            &target_path,
+            depth,
+            search_query,
+            category_filter,
+            min_size_bytes,
+        )
+    })
+    .await
+    .map_err(|e| format!("Erro ao consultar subárvore: {}", e))?
+}
+
+#[tauri::command]
+async fn delete_storage_items(
+    app: AppHandle,
+    scan_root: String,
+    paths: Vec<String>,
+    permanent: bool,
+) -> StorageDeleteResult {
+    tokio::task::spawn_blocking(move || {
+        storage_scanner::delete_storage_items(&app, &scan_root, paths, permanent)
+    })
+    .await
+    .unwrap_or_else(|e| StorageDeleteResult {
+        ok: false,
+        deleted_count: 0,
+        failed_count: 1,
+        freed_bytes: 0,
+        permanent,
+        deleted_paths: Vec::new(),
+        errors: vec![e.to_string()],
+        message: format!("Erro interno ao excluir: {}", e),
+        drive_free_bytes: 0,
+    })
+}
+
+#[tauri::command]
+fn reveal_storage_in_explorer(path: String) -> Result<(), String> {
+    storage_scanner::reveal_in_explorer(&path)
+}
+
+#[tauri::command]
+async fn empty_storage_recycle_bin(app: AppHandle, drive_root: Option<String>) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        storage_scanner::empty_recycle_bin(&app, drive_root.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn scan_drivers_and_bios(app: AppHandle) -> Result<DriverBiosScanReport, String> {
+    drivers_bios::scan_drivers_and_bios(&app).await
+}
+
+#[tauri::command]
+async fn install_windows_driver_updates(
+    app: AppHandle,
+    update_ids: Vec<String>,
+) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        drivers_bios::install_windows_driver_updates(&app, update_ids)
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn download_and_run_driver_installer(
+    app: AppHandle,
+    driver_id: String,
+    name: String,
+    url: String,
+    version: String,
+) -> TaskResult {
+    drivers_bios::download_and_run_driver_installer(&app, &driver_id, &name, &url, &version).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -745,7 +870,17 @@ pub fn run() {
             get_fivem_keybinds_status,
             get_ronaldo_keybinds_preset,
             save_fivem_keybinds,
-            restore_fivem_keybinds_backup
+            restore_fivem_keybinds_backup,
+            list_storage_drives,
+            scan_storage_disk,
+            cancel_storage_scan,
+            get_storage_subtree,
+            delete_storage_items,
+            reveal_storage_in_explorer,
+            empty_storage_recycle_bin,
+            scan_drivers_and_bios,
+            install_windows_driver_updates,
+            download_and_run_driver_installer
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao iniciar ForgePC");
