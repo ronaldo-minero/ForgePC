@@ -1,5 +1,5 @@
 import { ArrowRight, Download, Feather, Package, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   applySelfUpdate,
   checkSelfUpdate,
@@ -10,6 +10,49 @@ import {
   subscribeSelfUpdateProgress,
 } from "../lib/tauriBridge";
 import type { PluginDownloadProgress, SelfUpdateInfo, SelfUpdateProgress } from "../types";
+import { ForgeSparks } from "./ForgeSparks";
+
+/** Momento (ms) em que o raio "bate" no emblema: flash, onda de choque, tremida e faíscas. */
+const STRIKE_AT = 950;
+/** Duração total do ato da marca antes da checagem de atualização. */
+const BRAND_DURATION = 2900;
+const SCRAMBLE_GLYPHS = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&@$";
+
+/** Título que "decodifica" letra por letra, da esquerda para a direita. */
+function useScrambleText(text: string, startMs: number, durationMs: number) {
+  const [out, setOut] = useState(() => text.replace(/[^ ]/g, " "));
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setOut(text);
+      return;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const loop = (now: number) => {
+      const t = now - t0 - startMs;
+      if (t < 0) {
+        raf = requestAnimationFrame(loop);
+        return;
+      }
+      const k = Math.min(1, t / durationMs);
+      const resolved = Math.floor(k * text.length);
+      setOut(
+        text
+          .split("")
+          .map((ch, i) =>
+            ch === " " || i < resolved
+              ? ch
+              : SCRAMBLE_GLYPHS[Math.floor(Math.random() * SCRAMBLE_GLYPHS.length)]
+          )
+          .join("")
+      );
+      if (k < 1) raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [text, startMs, durationMs]);
+  return out;
+}
 
 interface IntroSplashProps {
   username: string;
@@ -19,6 +62,10 @@ interface IntroSplashProps {
   needsOnboarding: boolean;
   onCompleteOnboarding: () => void;
   onUpdateChecked?: (info: SelfUpdateInfo) => void;
+  /** Avisado quando a própria splash começa a aplicar uma atualização. */
+  onUpdateAttempted?: () => void;
+  /** Abertura curta (~1,3s): usada fora da 1ª abertura do dia / pós-atualização. */
+  quick?: boolean;
   onFinish: () => void;
 }
 
@@ -34,7 +81,7 @@ type SplashPhase =
 /**
  * Plays a gentle, modern startup chime using pure Web Audio API.
  */
-function playStartupSound(stage: "brand" | "uptodate" | "welcome") {
+function playStartupSound(stage: "brand" | "uptodate" | "welcome", strikeMs = STRIKE_AT) {
   try {
     const AudioCtx =
       window.AudioContext ||
@@ -76,9 +123,47 @@ function playStartupSound(stage: "brand" | "uptodate" | "welcome") {
     };
 
     if (stage === "brand") {
-      scheduleTone(523.25, 0.04, 0.48, 0.045, "sine");
-      scheduleTone(659.25, 0.14, 0.56, 0.052, "sine");
-      scheduleTone(987.77, 0.25, 0.78, 0.04, "triangle");
+      // Subida discreta enquanto as faíscas convergem
+      scheduleTone(196, 0.05, 0.9, 0.018, "sine");
+      scheduleTone(293.66, 0.35, 0.6, 0.016, "sine");
+
+      // Impacto do raio (sincronizado com STRIKE_AT): grave descendo + estalo de ruído
+      const hit = ctx.currentTime + strikeMs / 1000;
+      const boom = ctx.createOscillator();
+      const boomGain = ctx.createGain();
+      boom.type = "sine";
+      boom.frequency.setValueAtTime(140, hit);
+      boom.frequency.exponentialRampToValueAtTime(38, hit + 0.45);
+      boomGain.gain.setValueAtTime(0.0001, hit);
+      boomGain.gain.exponentialRampToValueAtTime(0.16, hit + 0.012);
+      boomGain.gain.exponentialRampToValueAtTime(0.0001, hit + 0.55);
+      boom.connect(boomGain);
+      boomGain.connect(ctx.destination);
+      boom.start(hit);
+      boom.stop(hit + 0.6);
+
+      const noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.25), ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3);
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      const noiseFilter = ctx.createBiquadFilter();
+      noiseFilter.type = "highpass";
+      noiseFilter.frequency.value = 1800;
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.value = 0.05;
+      noise.connect(noiseFilter);
+      noiseFilter.connect(noiseGain);
+      noiseGain.connect(ctx.destination);
+      noise.start(hit);
+
+      // Acorde brilhante logo após o impacto
+      const s = strikeMs / 1000;
+      scheduleTone(523.25, s + 0.06, 0.6, 0.04, "sine");
+      scheduleTone(659.25, s + 0.14, 0.7, 0.045, "sine");
+      scheduleTone(987.77, s + 0.24, 0.95, 0.036, "triangle");
     } else if (stage === "uptodate") {
       scheduleTone(783.99, 0.02, 0.28, 0.026, "sine");
       scheduleTone(1046.5, 0.09, 0.36, 0.028, "sine");
@@ -89,7 +174,7 @@ function playStartupSound(stage: "brand" | "uptodate" | "welcome") {
 
     setTimeout(() => {
       ctx.close().catch(() => {});
-    }, 1200);
+    }, stage === "brand" ? 2600 : 1200);
   } catch {
     // Ignore audio errors if device has no sound output
   }
@@ -103,8 +188,12 @@ export function IntroSplash({
   needsOnboarding,
   onCompleteOnboarding,
   onUpdateChecked,
+  onUpdateAttempted,
+  quick = false,
   onFinish,
 }: IntroSplashProps) {
+  const strikeAt = quick ? 250 : STRIKE_AT;
+  const brandDuration = quick ? 1300 : BRAND_DURATION;
   const [phase, setPhase] = useState<SplashPhase>("brand");
   const [updateInfo, setUpdateInfo] = useState<SelfUpdateInfo | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -131,6 +220,12 @@ export function IntroSplash({
   phaseRef.current = phase;
   const finishedRef = useRef(false);
   const startedRef = useRef(false);
+  const emblemRef = useRef<HTMLDivElement>(null);
+  const titleText = useScrambleText("FORGE PC", strikeAt + 120, quick ? 280 : 620);
+  const onUpdateAttemptedRef = useRef(onUpdateAttempted);
+  onUpdateAttemptedRef.current = onUpdateAttempted;
+  const quickRef = useRef(quick);
+  quickRef.current = quick;
   // Pular a intro nunca pula a checagem de atualização: só acelera até o resultado.
   const checkDoneRef = useRef(false);
   const skipRequestedRef = useRef(false);
@@ -154,7 +249,7 @@ export function IntroSplash({
     setPhase("exit");
     window.setTimeout(() => {
       onFinishRef.current();
-    }, 320);
+    }, 460);
   }, []);
 
   const goToWelcome = useCallback(() => {
@@ -167,7 +262,7 @@ export function IntroSplash({
         setPhaseProgress(100);
         finishedRef.current = true;
         setPhase("exit");
-        window.setTimeout(() => onFinishRef.current(), 400);
+        window.setTimeout(() => onFinishRef.current(), 460);
       }
     }, 1950);
   }, []);
@@ -210,23 +305,26 @@ export function IntroSplash({
 
   // Main one-shot intro timeline — runs STRICTLY ONCE on mount (zero audio/stage loop!)
   useEffect(() => {
-    if (startedRef.current) return;
-    startedRef.current = true;
-
+    // Sem trava "startedRef": no StrictMode (dev) o efeito monta, desmonta e monta de novo,
+    // e a trava deixava a segunda montagem sem linha do tempo (splash congelada).
     let active = true;
     const timers: number[] = [];
+    checkDoneRef.current = false;
+    skipRequestedRef.current = false;
 
-    playStartupSound("brand");
+    if (!startedRef.current) {
+      startedRef.current = true;
+      playStartupSound("brand", strikeAt);
+    }
     timers.push(window.setTimeout(() => active && setPhaseProgress(36), 350));
 
     // Check GitHub Releases in parallel right away (Rust já faz retry; teto de 12s para não travar o boot)
     const checkPromise: Promise<SelfUpdateInfo | null> = Promise.race([
       checkSelfUpdate()
         .then((info) => {
-          if (active) {
-            setUpdateInfo(info);
-            onUpdateCheckedRef.current?.(info);
-          }
+          if (active) setUpdateInfo(info);
+          // Sempre repassa ao App: se a checagem terminar depois da splash, o App atualiza em segundo plano.
+          onUpdateCheckedRef.current?.(info);
           return info;
         })
         .catch(() => null),
@@ -237,18 +335,38 @@ export function IntroSplash({
 
     const brandDone = new Promise<void>((resolve) => {
       skipResolverRef.current = resolve;
-      timers.push(window.setTimeout(resolve, 2100));
+      timers.push(window.setTimeout(resolve, brandDuration));
     });
 
-    // Act 1 (2.1s ou até o usuário pular) -> Act 2 (Update Check)
+    // Act 1 (BRAND_DURATION ou até o usuário pular) -> Act 2 (Update Check)
     (async () => {
       await brandDone;
       if (!active || finishedRef.current) return;
+
+      if (quickRef.current) {
+        // Abertura curta: não mostra "verificando"/"atualizado". Espera no máx. 600ms pela checagem;
+        // se ela demorar mais, segue e o App aplica a atualização em segundo plano quando chegar.
+        const quickInfo = await Promise.race([
+          checkPromise,
+          new Promise<null>((r) => timers.push(window.setTimeout(() => r(null), 600))),
+        ]);
+        if (!active || finishedRef.current) return;
+        checkDoneRef.current = true;
+        if (quickInfo && quickInfo.updateAvailable) {
+          setPhase("update_ready");
+          setPhaseProgress(75);
+          startUpdateRef.current();
+        } else {
+          triggerExit();
+        }
+        return;
+      }
+
       setPhase("checking");
       setPhaseProgress(56);
 
       const minBeat = new Promise((r) => {
-        timers.push(window.setTimeout(r, skipRequestedRef.current ? 0 : 1200));
+        timers.push(window.setTimeout(r, skipRequestedRef.current ? 0 : 700));
       });
       const [info] = await Promise.all([checkPromise, minBeat]);
       if (!active || finishedRef.current) return;
@@ -270,7 +388,7 @@ export function IntroSplash({
             if (active && !finishedRef.current) {
               proceedAfterUpdateCheck();
             }
-          }, 1550)
+          }, 1100)
         );
       }
     })();
@@ -329,6 +447,7 @@ export function IntroSplash({
     setUpdateNeedsAdmin(false);
     setProgress({ percent: 1, downloadedMb: 0, totalMb: 0, stage: "downloading" });
 
+    onUpdateAttemptedRef.current?.();
     const res = await applySelfUpdate();
 
     if (!res.ok) {
@@ -351,8 +470,9 @@ export function IntroSplash({
       onClick={() => {
         if (canClickToSkip) triggerExit();
       }}
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050505] bg-obsidian-grid select-none overflow-hidden transition-all duration-300 ${
-        phase === "exit" ? "opacity-0 scale-[1.02] pointer-events-none" : "opacity-100 scale-100"
+      style={{ ["--strike" as string]: `${strikeAt}ms` } as CSSProperties}
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050505] bg-obsidian-grid select-none overflow-hidden ${
+        phase === "exit" ? "intro-exit pointer-events-none" : ""
       }`}
     >
       {/* Subtle monochrome studio radial glow */}
@@ -381,63 +501,81 @@ export function IntroSplash({
         <span className="absolute bottom-0 right-0 w-5 h-5 border-b border-r border-white/25" />
       </div>
 
-      {/* ACT 1: Brand Emblem Trace + Purpose + Credits */}
+      {/* ACT 1: Forja — faíscas convergem, o raio bate, onda de choque e o título decodifica */}
       {phase === "brand" && (
-        <div className="relative z-10 flex flex-col items-center text-center px-8 max-w-xl">
-          <div className="relative mb-6">
-            <svg
-              width="98"
-              height="98"
-              viewBox="0 0 96 96"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              className="drop-shadow-[0_0_28px_rgba(255,255,255,0.26)]"
+        <>
+          <ForgeSparks targetRef={emblemRef} strikeAt={strikeAt} />
+          <div className="pointer-events-none absolute inset-0 z-[6] intro-strike-flash" />
+
+          <div className="relative z-10 flex flex-col items-center text-center px-8 max-w-xl intro-strike-shake">
+            <div ref={emblemRef} className="relative mb-6">
+              {/* Ondas de choque do impacto */}
+              <span className="intro-shockwave" />
+              <span className="intro-shockwave intro-shockwave-2" />
+
+              <svg
+                width="98"
+                height="98"
+                viewBox="0 0 96 96"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                className="relative intro-emblem"
+              >
+                <circle
+                  cx="48"
+                  cy="48"
+                  r="43"
+                  stroke="rgba(255,255,255,0.22)"
+                  strokeWidth="1"
+                  strokeDasharray="3 6"
+                  className="intro-ring-path intro-orbit-slow"
+                />
+                <path
+                  d="M48 10L80.9 29V67L48 86L15.1 67V29L48 10Z"
+                  stroke="#FFFFFF"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                  className="intro-hex-path"
+                />
+                <g className="intro-bolt-strike">
+                  <path
+                    d="M52 25L34 51H47L44 71L62 45H49L52 25Z"
+                    stroke="#FFFFFF"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                    fill="#FFFFFF"
+                    className="intro-bolt-path"
+                  />
+                </g>
+              </svg>
+            </div>
+
+            <h1
+              aria-label="FORGE PC"
+              className="intro-title intro-title-shine text-3xl sm:text-4xl font-semibold uppercase tracking-[0.14em]"
             >
-              <circle
-                cx="48"
-                cy="48"
-                r="43"
-                stroke="rgba(255,255,255,0.22)"
-                strokeWidth="1"
-                strokeDasharray="3 6"
-                className="intro-ring-path intro-orbit-slow"
-              />
-              <path
-                d="M48 10L80.9 29V67L48 86L15.1 67V29L48 10Z"
-                stroke="#FFFFFF"
-                strokeWidth="1.6"
-                strokeLinejoin="round"
-                className="intro-hex-path"
-              />
-              <path
-                d="M52 25L34 51H47L44 71L62 45H49L52 25Z"
-                stroke="#FFFFFF"
-                strokeWidth="1.6"
-                strokeLinejoin="round"
-                fill="#FFFFFF"
-                className="intro-bolt-path"
-              />
-            </svg>
+              {titleText.split("").map((ch, i) => (
+                <span key={i} aria-hidden="true" className="inline-block min-w-[0.42em] text-center">
+                  {ch === " " ? "\u00A0" : ch}
+                </span>
+              ))}
+            </h1>
+
+            <div className="intro-line w-44 h-px my-4 bg-gradient-to-r from-transparent via-white/65 to-transparent" />
+
+            <p className="intro-fade-1 text-sm sm:text-[15px] text-zinc-300 leading-relaxed max-w-md">
+              Feito para acelerar sua otimização, seus jogos e o seu pós-formatação.
+            </p>
+
+            <div className="intro-fade-2 mt-6 flex items-center gap-3">
+              <span className="w-6 h-px bg-white/25" />
+              <span className="text-[10.5px] font-mono-code uppercase tracking-[0.22em] text-zinc-400">
+                Desenvolvido por Ronaldo &amp; Antigravity
+              </span>
+              <span className="w-6 h-px bg-white/25" />
+            </div>
           </div>
-
-          <h1 className="intro-title text-3xl sm:text-4xl font-semibold text-white uppercase tracking-[0.14em]">
-            FORGE PC
-          </h1>
-
-          <div className="intro-line w-44 h-px my-4 bg-gradient-to-r from-transparent via-white/65 to-transparent" />
-
-          <p className="intro-fade-1 text-sm sm:text-[15px] text-zinc-300 leading-relaxed max-w-md">
-            Feito para acelerar sua otimização, seus jogos e o seu pós-formatação.
-          </p>
-
-          <div className="intro-fade-2 mt-6 flex items-center gap-3">
-            <span className="w-6 h-px bg-white/25" />
-            <span className="text-[10.5px] font-mono-code uppercase tracking-[0.22em] text-zinc-400">
-              Desenvolvido por Ronaldo &amp; Antigravity
-            </span>
-            <span className="w-6 h-px bg-white/25" />
-          </div>
-        </div>
+        </>
       )}
 
       {/* ACT 2A: Checking for Updates */}

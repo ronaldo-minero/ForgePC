@@ -305,7 +305,7 @@
 .intro-hex-path {
   stroke-dasharray: 340;
   stroke-dashoffset: 340;
-  animation: introDrawHex 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: introDrawHex calc(var(--strike, 0.95s) * 0.9) cubic-bezier(0.65, 0, 0.35, 1) 0.05s forwards;
 }
 
 .intro-ring-path {
@@ -314,27 +314,222 @@
   animation: introDrawRing 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
 }
 
+/* ---- Ato da forja: o raio bate em 0.95s (STRIKE_AT em IntroSplash.tsx) ---- */
+@keyframes introBoltSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2.4) rotate(-8deg);
+  }
+  28% {
+    opacity: 1;
+    transform: scale(0.86) rotate(1deg);
+  }
+  55% {
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+
+@keyframes introEmblemGlow {
+  0% {
+    filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.12));
+  }
+  6% {
+    filter: drop-shadow(0 0 52px rgba(255, 255, 255, 0.95));
+  }
+  100% {
+    filter: drop-shadow(0 0 22px rgba(255, 255, 255, 0.28));
+  }
+}
+
+@keyframes introEmblemBreath {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 22px rgba(255, 255, 255, 0.28));
+  }
+  50% {
+    filter: drop-shadow(0 0 32px rgba(255, 255, 255, 0.42));
+  }
+}
+
+@keyframes introStrikeFlash {
+  0% {
+    opacity: 0;
+  }
+  5% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes introShock {
+  0% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(4.2);
+  }
+}
+
+@keyframes introShake {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  12% {
+    transform: translate(-5px, 3px);
+  }
+  26% {
+    transform: translate(4px, -4px);
+  }
+  40% {
+    transform: translate(-3px, -2px);
+  }
+  56% {
+    transform: translate(3px, 2px);
+  }
+  72% {
+    transform: translate(-1px, 1px);
+  }
+}
+
+@keyframes introTitleIn {
+  0% {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(6px) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes introTitleSweep {
+  0% {
+    background-position: 160% 0;
+  }
+  100% {
+    background-position: -60% 0;
+  }
+}
+
+@keyframes introExit {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.14);
+    filter: blur(12px);
+  }
+}
+
+@keyframes appReveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.965);
+    filter: blur(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+
 .intro-bolt-path {
-  stroke-dasharray: 160;
-  stroke-dashoffset: 160;
-  animation: introDrawBolt 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.32s forwards;
+  fill-opacity: 1;
+}
+
+.intro-bolt-strike {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: introBoltSlam 0.55s cubic-bezier(0.2, 0.9, 0.3, 1) var(--strike, 0.95s) both;
+}
+
+.intro-emblem {
+  animation:
+    introEmblemGlow 1.3s cubic-bezier(0.16, 1, 0.3, 1) var(--strike, 0.95s) both,
+    introEmblemBreath 3s ease-in-out calc(var(--strike, 0.95s) + 1.3s) infinite;
+}
+
+.intro-strike-flash {
+  background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.25) 28%, rgba(255, 255, 255, 0) 65%);
+  opacity: 0;
+  animation: introStrikeFlash 0.6s ease-out var(--strike, 0.95s) both;
+}
+
+.intro-shockwave {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 98px;
+  height: 98px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 24px rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+  opacity: 0;
+  animation: introShock 0.8s cubic-bezier(0.1, 0.7, 0.3, 1) var(--strike, 0.95s) both;
+}
+
+.intro-shockwave-2 {
+  border-width: 1px;
+  border-color: rgba(255, 214, 160, 0.7);
+  animation-delay: calc(var(--strike, 0.95s) + 0.13s);
+  animation-duration: 1s;
+}
+
+.intro-strike-shake {
+  animation: introShake 0.38s linear var(--strike, 0.95s) both;
 }
 
 .intro-title {
-  animation: introTitleReveal 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both;
+  animation: introTitleIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--strike, 0.95s) + 0.07s) both;
+}
+
+.intro-title-shine {
+  background: linear-gradient(110deg, #f4f4f5 0%, #f4f4f5 40%, #ffffff 47%, #a1a1aa 50%, #ffffff 53%, #f4f4f5 60%, #f4f4f5 100%);
+  background-size: 260% 100%;
+  background-position: 160% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation:
+    introTitleIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--strike, 0.95s) + 0.07s) both,
+    introTitleSweep 1.1s cubic-bezier(0.45, 0, 0.2, 1) calc(var(--strike, 0.95s) + 0.85s) both;
 }
 
 .intro-line {
   transform-origin: center;
-  animation: introLineExpand 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.55s both;
+  animation: introLineExpand 0.7s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--strike, 0.95s) + 0.6s) both;
 }
 
 .intro-fade-1 {
-  animation: introFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.72s both;
+  animation: introFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--strike, 0.95s) + 0.75s) both;
 }
 
 .intro-fade-2 {
-  animation: introFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.98s both;
+  animation: introFadeUp 0.65s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--strike, 0.95s) + 1s) both;
+}
+
+.intro-exit {
+  animation: introExit 0.46s cubic-bezier(0.7, 0, 0.84, 0) forwards;
+}
+
+.app-reveal {
+  animation: appReveal 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .intro-welcome-text {
@@ -417,9 +612,22 @@
   .intro-fade-1,
   .intro-fade-2,
   .intro-welcome-text,
-  .intro-glow {
+  .intro-glow,
+  .intro-bolt-strike,
+  .intro-emblem,
+  .intro-title-shine,
+  .intro-strike-shake,
+  .app-reveal {
     animation: none;
     stroke-dashoffset: 0;
+  }
+  .intro-strike-flash,
+  .intro-shockwave {
+    display: none;
+  }
+  .intro-exit {
+    animation: none;
+    opacity: 0;
   }
   .btn-mono-primary::after {
     display: none;
