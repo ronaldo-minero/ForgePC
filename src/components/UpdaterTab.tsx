@@ -193,15 +193,15 @@ export function UpdaterTab({
       totalMb: selfUpdate.assetSizeMb || 6,
       stage: "downloading",
     });
-    const res = await applySelfUpdate(
-      selfUpdate.downloadUrl ?? null,
-      selfUpdate.latestVersion,
-      selfUpdate.assetSizeMb || 6,
-      selfUpdate.usedGhCli
-    );
+    const res = await applySelfUpdate();
     if (!res.ok) {
       setUpdatingSelf(false);
-      onNotify?.("error", res.message);
+      if (res.detail === "needs_admin") {
+        onNotify?.("info", res.message);
+        await relaunchAsAdmin();
+      } else {
+        onNotify?.("error", res.message);
+      }
     }
   };
 

@@ -66,21 +66,13 @@ async fn check_self_update() -> SelfUpdateInfo {
 }
 
 #[tauri::command]
-async fn apply_self_update(
-    app: AppHandle,
-    download_url: Option<String>,
-    latest_version: String,
-    expected_mb: f64,
-    use_gh_cli: bool,
-) -> TaskResult {
-    self_updater::download_and_apply_self_update(
-        &app,
-        download_url.as_deref(),
-        &latest_version,
-        expected_mb,
-        use_gh_cli,
-    )
-    .await
+async fn apply_self_update(app: AppHandle) -> TaskResult {
+    self_updater::download_and_apply_self_update(&app).await
+}
+
+#[tauri::command]
+fn take_post_update_version() -> Option<String> {
+    self_updater::take_updated_from()
 }
 
 #[tauri::command]
@@ -798,6 +790,7 @@ async fn download_and_run_driver_installer(
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            self_updater::finish_pending_update();
             let handle = app.handle().clone();
             device_watcher::start_device_watcher(handle);
             std::thread::spawn(|| {
@@ -815,6 +808,7 @@ pub fn run() {
             get_app_version,
             check_self_update,
             apply_self_update,
+            take_post_update_version,
             get_windows_username,
             get_mouse_battery,
             get_peripheral_batteries,

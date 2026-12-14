@@ -226,7 +226,6 @@ export interface SelfUpdateInfo {
   notes: string;
   statusMessage: string;
   checkedOk: boolean;
-  usedGhCli: boolean;
 }
 
 export interface SelfUpdateProgress {

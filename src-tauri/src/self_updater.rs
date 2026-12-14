@@ -1,196 +1,239 @@
+//! Auto-atualização do ForgePC portátil (um único `.exe`).
+//!
+//! Fluxo:
+//! 1. `check_self_update` lê `latest.json` da última Release
+//!    (`github.com/<owner>/<repo>/releases/latest/download/latest.json`, sem limite da API REST).
+//!    Se o manifesto não existir, usa a API REST como fallback (digest SHA256 do asset).
+//! 2. `download_and_apply_self_update` baixa o novo `.exe` ao lado do atual, confere tamanho,
+//!    SHA256 e assinatura PE, renomeia o `.exe` em execução para `<nome>.old.exe` (o Windows
+//!    permite renomear um executável em uso), coloca o novo no lugar e o inicia com
+//!    `--forgepc-updated-from=<versão>`. Se o novo processo morrer logo na partida, desfaz a troca.
+//! 3. Na partida, `finish_pending_update` apaga `.old.exe` / temporários e guarda a versão
+//!    anterior para o frontend mostrar o aviso "Atualizado para vX".
+
 use crate::models::{SelfUpdateInfo, SelfUpdateProgress, TaskResult};
 use crate::system_ops::emit_log;
 use futures_util::StreamExt;
+use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::fs::{self, File};
-use std::io::{Read, Write};
-use std::os::windows::process::CommandExt;
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
-const CREATE_NO_WINDOW: u32 = 0x08000000;
 const GITHUB_OWNER: &str = "ronaldo-minero";
 const GITHUB_REPO: &str = "ForgePC";
+const UPDATED_FROM_ARG: &str = "--forgepc-updated-from=";
+const TMP_SUFFIX: &str = ".update.tmp";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Alvo validado da última checagem: o frontend nunca escolhe a URL baixada.
+#[derive(Debug, Clone)]
+struct ReleaseTarget {
+    version: String,
+    url: String,
+    sha256: String,
+    size_bytes: u64,
+}
+
+static LAST_TARGET: Mutex<Option<ReleaseTarget>> = Mutex::new(None);
+static UPDATED_FROM: Mutex<Option<String>> = Mutex::new(None);
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Manifest {
+    version: String,
+    url: String,
+    sha256: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    notes: String,
+}
+
 fn parse_semver(raw: &str) -> (u32, u32, u32) {
-    let cleaned = raw.trim().trim_start_matches('v').trim_start_matches('V');
-    let main_part = cleaned.split('-').next().unwrap_or(cleaned);
+    let cleaned = raw.trim().trim_start_matches(['v', 'V']);
+    let main_part = cleaned.split(['-', '+']).next().unwrap_or(cleaned);
     let mut parts = main_part.split('.').map(|s| s.parse::<u32>().unwrap_or(0));
-    let major = parts.next().unwrap_or(0);
-    let minor = parts.next().unwrap_or(0);
-    let patch = parts.next().unwrap_or(0);
-    (major, minor, patch)
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
 }
 
-fn find_gh_exe() -> Option<PathBuf> {
-    let default_path = PathBuf::from(r"C:\Program Files\GitHub CLI\gh.exe");
-    if default_path.exists() {
-        return Some(default_path);
-    }
-    if let Ok(out) = Command::new("where")
-        .arg("gh")
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    {
-        if out.status.success() {
-            if let Some(first) = String::from_utf8_lossy(&out.stdout).lines().next() {
-                let p = PathBuf::from(first.trim());
-                if p.exists() {
-                    return Some(p);
+fn display_version(raw: &str) -> String {
+    format!("v{}", raw.trim().trim_start_matches(['v', 'V']))
+}
+
+fn release_page_url() -> String {
+    format!(
+        "https://github.com/{}/{}/releases/latest",
+        GITHUB_OWNER, GITHUB_REPO
+    )
+}
+
+fn normalize_sha(raw: &str) -> Option<String> {
+    let s = raw.trim().trim_start_matches("sha256:").to_ascii_lowercase();
+    (s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())).then_some(s)
+}
+
+fn http_client(timeout: Duration) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent(concat!("ForgePC-Updater/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(4))
+        .timeout(timeout)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+enum FetchError {
+    /// Manifesto inexistente / inválido: vale tentar a API.
+    Missing,
+    /// Rede fora / timeout: não adianta insistir agora.
+    Network(String),
+}
+
+async fn fetch_manifest(client: &reqwest::Client) -> Result<(ReleaseTarget, String), FetchError> {
+    let url = format!(
+        "https://github.com/{}/{}/releases/latest/download/latest.json",
+        GITHUB_OWNER, GITHUB_REPO
+    );
+    let mut last_net_err = String::new();
+    for attempt in 0..2 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+        }
+        match client.get(&url).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                let m: Manifest = resp.json().await.map_err(|_| FetchError::Missing)?;
+                let sha = normalize_sha(&m.sha256).ok_or(FetchError::Missing)?;
+                if !m.url.starts_with("https://") {
+                    return Err(FetchError::Missing);
                 }
+                return Ok((
+                    ReleaseTarget {
+                        version: m.version,
+                        url: m.url,
+                        sha256: sha,
+                        size_bytes: m.size,
+                    },
+                    m.notes,
+                ));
             }
+            Ok(resp) if resp.status().as_u16() == 404 => return Err(FetchError::Missing),
+            Ok(resp) => last_net_err = format!("HTTP {}", resp.status()),
+            Err(e) => last_net_err = e.to_string(),
         }
     }
-    None
+    Err(FetchError::Network(last_net_err))
 }
 
-fn parse_release_json(json: &Value, used_gh_cli: bool) -> SelfUpdateInfo {
-    let tag = json["tag_name"]
-        .as_str()
-        .unwrap_or(CURRENT_VERSION)
-        .trim()
-        .to_string();
-    let release_url = json["html_url"]
-        .as_str()
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| {
-            format!(
-                "https://github.com/{}/{}/releases/latest",
-                GITHUB_OWNER, GITHUB_REPO
-            )
-        });
-    let notes = json["body"].as_str().unwrap_or("").trim().to_string();
-
-    let mut download_url: Option<String> = None;
-    let mut asset_size_bytes: u64 = 0;
-
-    if let Some(assets) = json["assets"].as_array() {
-        for a in assets {
-            let name = a["name"].as_str().unwrap_or("").to_lowercase();
-            if name == "forgepc.exe" || name.ends_with(".exe") {
-                download_url = a["browser_download_url"].as_str().map(|s| s.to_string());
-                asset_size_bytes = a["size"].as_u64().unwrap_or(0);
-                break;
-            }
-        }
-    }
-
-    let cur_tuple = parse_semver(CURRENT_VERSION);
-    let latest_tuple = parse_semver(&tag);
-    let update_available = latest_tuple > cur_tuple && (download_url.is_some() || used_gh_cli);
-
-    let status_message = if update_available {
-        format!("Nova versão {} disponível!", tag)
-    } else {
-        format!("ForgePC v{} está atualizado.", CURRENT_VERSION)
-    };
-
-    SelfUpdateInfo {
-        current_version: format!("v{}", CURRENT_VERSION),
-        latest_version: if tag.starts_with('v') || tag.starts_with('V') {
-            tag
-        } else {
-            format!("v{}", tag)
-        },
-        update_available,
-        release_url,
-        download_url,
-        asset_size_mb: (asset_size_bytes as f64) / 1_048_576.0,
-        notes,
-        status_message,
-        checked_ok: true,
-        used_gh_cli,
-    }
-}
-
-pub async fn check_self_update() -> SelfUpdateInfo {
+async fn fetch_via_api(client: &reqwest::Client) -> Result<(ReleaseTarget, String), String> {
     let api_url = format!(
         "https://api.github.com/repos/{}/{}/releases/latest",
         GITHUB_OWNER, GITHUB_REPO
     );
-    let fallback_release_url = format!(
-        "https://github.com/{}/{}/releases/latest",
-        GITHUB_OWNER, GITHUB_REPO
-    );
-
-    let client = match reqwest::Client::builder()
-        .user_agent("ForgePC-Updater/1.0")
-        .timeout(Duration::from_secs(5))
-        .build()
-    {
-        Ok(c) => c,
-        Err(_) => {
-            return SelfUpdateInfo {
-                current_version: format!("v{}", CURRENT_VERSION),
-                latest_version: format!("v{}", CURRENT_VERSION),
-                update_available: false,
-                release_url: fallback_release_url,
-                download_url: None,
-                asset_size_mb: 0.0,
-                notes: String::new(),
-                status_message: "Não foi possível iniciar o verificador de atualização.".into(),
-                checked_ok: false,
-                used_gh_cli: false,
-            };
-        }
-    };
-
-    let mut try_gh_fallback = false;
-
-    match client.get(&api_url).send().await {
-        Ok(resp) if resp.status().is_success() => {
-            if let Ok(json) = resp.json::<Value>().await {
-                return parse_release_json(&json, false);
-            }
-        }
-        Ok(resp) if matches!(resp.status().as_u16(), 401 | 403 | 404) => {
-            try_gh_fallback = true;
-        }
-        _ => {}
-    }
-
-    // Fallback for private repo when GitHub CLI (gh) is authenticated on this PC
-    if try_gh_fallback {
-        let gh_res = tokio::task::spawn_blocking(move || -> Option<Value> {
-            let gh = find_gh_exe()?;
-            let endpoint = format!("repos/{}/{}/releases/latest", GITHUB_OWNER, GITHUB_REPO);
-            let out = Command::new(gh)
-                .args(["api", &endpoint])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output()
-                .ok()?;
-            if !out.status.success() {
-                return None;
-            }
-            serde_json::from_slice::<Value>(&out.stdout).ok()
-        })
+    let resp = client
+        .get(&api_url)
+        .header("Accept", "application/vnd.github+json")
+        .send()
         .await
-        .ok()
-        .flatten();
-
-        if let Some(json) = gh_res {
-            return parse_release_json(&json, true);
-        }
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("API do GitHub respondeu HTTP {}", resp.status()));
     }
+    let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let tag = json["tag_name"].as_str().unwrap_or("").to_string();
+    let notes = json["body"].as_str().unwrap_or("").trim().to_string();
+    let asset = json["assets"]
+        .as_array()
+        .and_then(|assets| {
+            assets
+                .iter()
+                .find(|a| a["name"].as_str().unwrap_or("").eq_ignore_ascii_case("ForgePC.exe"))
+        })
+        .ok_or("Release sem o asset ForgePC.exe.")?;
+    let url = asset["browser_download_url"]
+        .as_str()
+        .ok_or("Asset sem link de download.")?
+        .to_string();
+    let sha = asset["digest"]
+        .as_str()
+        .and_then(normalize_sha)
+        .ok_or("Release sem SHA256 do executável.")?;
+    Ok((
+        ReleaseTarget {
+            version: tag,
+            url,
+            sha256: sha,
+            size_bytes: asset["size"].as_u64().unwrap_or(0),
+        },
+        notes,
+    ))
+}
 
+fn offline_info(message: String) -> SelfUpdateInfo {
     SelfUpdateInfo {
-        current_version: format!("v{}", CURRENT_VERSION),
-        latest_version: format!("v{}", CURRENT_VERSION),
+        current_version: display_version(CURRENT_VERSION),
+        latest_version: display_version(CURRENT_VERSION),
         update_available: false,
-        release_url: fallback_release_url,
+        release_url: release_page_url(),
         download_url: None,
         asset_size_mb: 0.0,
         notes: String::new(),
-        status_message: format!(
-            "ForgePC v{} pronto (sem acesso à Release pública no momento).",
-            CURRENT_VERSION
-        ),
+        status_message: message,
         checked_ok: false,
-        used_gh_cli: false,
     }
+}
+
+pub async fn check_self_update() -> SelfUpdateInfo {
+    let client = match http_client(Duration::from_secs(6)) {
+        Ok(c) => c,
+        Err(e) => return offline_info(format!("Verificador indisponível: {}", e)),
+    };
+
+    let fetched = match fetch_manifest(&client).await {
+        Ok(v) => Ok(v),
+        Err(FetchError::Missing) => fetch_via_api(&client).await,
+        Err(FetchError::Network(e)) => Err(format!("sem conexão com o GitHub ({})", e)),
+    };
+
+    let (target, notes) = match fetched {
+        Ok(v) => v,
+        Err(e) => {
+            return offline_info(format!(
+                "ForgePC {} pronto ({}).",
+                display_version(CURRENT_VERSION),
+                e
+            ))
+        }
+    };
+
+    let update_available = parse_semver(&target.version) > parse_semver(CURRENT_VERSION);
+    let latest = display_version(&target.version);
+    let info = SelfUpdateInfo {
+        current_version: display_version(CURRENT_VERSION),
+        latest_version: latest.clone(),
+        update_available,
+        release_url: release_page_url(),
+        download_url: Some(target.url.clone()),
+        asset_size_mb: target.size_bytes as f64 / 1_048_576.0,
+        notes,
+        status_message: if update_available {
+            format!("Nova versão {} disponível!", latest)
+        } else {
+            format!("ForgePC {} está atualizado.", display_version(CURRENT_VERSION))
+        },
+        checked_ok: true,
+    };
+
+    *LAST_TARGET.lock().unwrap() = update_available.then_some(target);
+    info
 }
 
 fn emit_progress(app: &AppHandle, percent: u8, downloaded_mb: f64, total_mb: f64, stage: &str) {
@@ -205,304 +248,265 @@ fn emit_progress(app: &AppHandle, percent: u8, downloaded_mb: f64, total_mb: f64
     );
 }
 
-fn verify_pe_file(path: &Path) -> Result<(), String> {
-    let meta = fs::metadata(path).map_err(|e| format!("Arquivo de atualização ausente: {}", e))?;
-    if meta.len() < 3_000_000 {
-        return Err(format!(
-            "Arquivo baixado muito pequeno ({:.2} MB). Download incompleto.",
-            meta.len() as f64 / 1_048_576.0
-        ));
+fn fail(app: &AppHandle, message: impl Into<String>) -> TaskResult {
+    let message = message.into();
+    emit_log(app, "error", "Auto-Updater", &message);
+    TaskResult {
+        ok: false,
+        message,
+        detail: None,
     }
-    let mut f = File::open(path).map_err(|e| e.to_string())?;
+}
+
+fn verify_pe_header(path: &Path) -> Result<(), String> {
     let mut sig = [0u8; 2];
-    f.read_exact(&mut sig).map_err(|e| e.to_string())?;
-    if sig != [b'M', b'Z'] {
+    File::open(path)
+        .and_then(|mut f| f.read_exact(&mut sig))
+        .map_err(|e| e.to_string())?;
+    if sig != *b"MZ" {
         return Err("O arquivo baixado não é um executável Windows válido.".into());
     }
     Ok(())
 }
 
-pub async fn download_and_apply_self_update(
+fn sibling_with_suffix(exe: &Path, suffix: &str) -> PathBuf {
+    let stem = exe
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "ForgePC".into());
+    exe.with_file_name(format!("{}{}", stem, suffix))
+}
+
+/// Baixa para `tmp`, calculando o SHA256 durante o streaming.
+async fn download_to(
     app: &AppHandle,
-    download_url: Option<&str>,
-    latest_version: &str,
-    expected_mb: f64,
-    use_gh_cli: bool,
-) -> TaskResult {
+    target: &ReleaseTarget,
+    tmp: &Path,
+) -> Result<String, String> {
+    let client = http_client(Duration::from_secs(600))?;
+    let resp = client
+        .get(&target.url)
+        .send()
+        .await
+        .map_err(|e| format!("Erro de rede ao baixar atualização: {}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("Download retornou HTTP {}.", resp.status()));
+    }
+
+    let total_bytes = resp.content_length().unwrap_or(target.size_bytes);
+    let total_mb = total_bytes as f64 / 1_048_576.0;
+    let mut out = File::create(tmp).map_err(|e| format!("Erro ao criar arquivo temporário: {}", e))?;
+    let mut hasher = Sha256::new();
+    let mut stream = resp.bytes_stream();
+    let mut downloaded: u64 = 0;
+    let mut last_pct: u8 = 0;
+
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk.map_err(|e| format!("Erro durante o download: {}", e))?;
+        out.write_all(&bytes).map_err(|e| e.to_string())?;
+        hasher.update(&bytes);
+        downloaded += bytes.len() as u64;
+        let pct = if total_bytes > 0 {
+            ((downloaded * 96) / total_bytes).min(96) as u8
+        } else {
+            50
+        };
+        if pct > last_pct {
+            last_pct = pct;
+            emit_progress(app, pct, downloaded as f64 / 1_048_576.0, total_mb, "downloading");
+        }
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    out.sync_all().map_err(|e| e.to_string())?;
+    drop(out);
+
+    if target.size_bytes > 0 && downloaded != target.size_bytes {
+        return Err(format!(
+            "Download incompleto ({} de {} bytes).",
+            downloaded, target.size_bytes
+        ));
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect())
+}
+
+fn spawn_updated(exe: &Path) -> std::io::Result<std::process::Child> {
+    Command::new(exe)
+        .arg(format!("{}{}", UPDATED_FROM_ARG, CURRENT_VERSION))
+        .current_dir(exe.parent().unwrap_or(Path::new(".")))
+        .spawn()
+}
+
+pub async fn download_and_apply_self_update(app: &AppHandle) -> TaskResult {
     let source = "Auto-Updater";
+
+    let cached = LAST_TARGET.lock().unwrap().clone();
+    let target = match cached {
+        Some(t) => t,
+        None => {
+            let info = check_self_update().await;
+            if !info.update_available {
+                return fail(app, info.status_message);
+            }
+            match LAST_TARGET.lock().unwrap().clone() {
+                Some(t) => t,
+                None => return fail(app, "Não foi possível obter a nova versão."),
+            }
+        }
+    };
+    let latest = display_version(&target.version);
+
     let current_exe = match std::env::current_exe() {
         Ok(p) => p,
-        Err(e) => {
-            return TaskResult {
-                ok: false,
-                message: format!("Erro ao localizar executável atual: {}", e),
-                detail: None,
-            }
-        }
+        Err(e) => return fail(app, format!("Erro ao localizar executável atual: {}", e)),
     };
-    let Some(exe_dir) = current_exe.parent() else {
-        return TaskResult {
-            ok: false,
-            message: "Pasta do executável inválida.".into(),
-            detail: None,
-        };
-    };
+    let tmp_exe = sibling_with_suffix(&current_exe, TMP_SUFFIX);
+    let old_exe = sibling_with_suffix(&current_exe, ".old.exe");
 
-    let tmp_exe = exe_dir.join("ForgePC_update.tmp.exe");
+    // Pasta sem permissão de escrita (ex.: Program Files) → precisa de Admin.
     let _ = fs::remove_file(&tmp_exe);
-
-    emit_log(
-        app,
-        "info",
-        source,
-        format!("Iniciando download da atualização {}...", latest_version),
-    );
-    emit_progress(app, 1, 0.0, expected_mb, "downloading");
-
-    let dl_result: Result<(), String> = if use_gh_cli {
-        let tag = latest_version.to_string();
-        let tmp_clone = tmp_exe.clone();
-        let app_clone = app.clone();
-        tokio::task::spawn_blocking(move || -> Result<(), String> {
-            let gh = find_gh_exe().ok_or("GitHub CLI (gh) não encontrado.")?;
-            let repo_arg = format!("{}/{}", GITHUB_OWNER, GITHUB_REPO);
-            let mut child = Command::new(gh)
-                .args([
-                    "release",
-                    "download",
-                    &tag,
-                    "--repo",
-                    &repo_arg,
-                    "--pattern",
-                    "ForgePC.exe",
-                    "--output",
-                    &tmp_clone.to_string_lossy(),
-                    "--clobber",
-                ])
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
-                .map_err(|e| format!("Falha ao iniciar download via gh: {}", e))?;
-
-            loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => {
-                        if status.success() {
-                            emit_progress(&app_clone, 98, expected_mb, expected_mb, "verifying");
-                            return Ok(());
-                        } else {
-                            return Err(format!(
-                                "gh release download falhou (código {:?}).",
-                                status.code()
-                            ));
-                        }
-                    }
-                    Ok(None) => {
-                        if let Ok(m) = fs::metadata(&tmp_clone) {
-                            let dl_mb = m.len() as f64 / 1_048_576.0;
-                            let pct = if expected_mb > 1.0 {
-                                ((dl_mb / expected_mb) * 96.0).clamp(1.0, 96.0) as u8
-                            } else {
-                                25
-                            };
-                            emit_progress(&app_clone, pct, dl_mb, expected_mb, "downloading");
-                        }
-                        std::thread::sleep(Duration::from_millis(350));
-                    }
-                    Err(e) => return Err(e.to_string()),
-                }
-            }
-        })
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|r| r)
-    } else {
-        let Some(url) = download_url.filter(|s| !s.trim().is_empty()) else {
+    if let Err(e) = File::create(&tmp_exe) {
+        let _ = fs::remove_file(&tmp_exe);
+        if e.kind() == ErrorKind::PermissionDenied {
+            emit_log(app, "warn", source, "Pasta do ForgePC protegida: é preciso abrir como Administrador para atualizar.");
             return TaskResult {
                 ok: false,
-                message: "Link de download da Release não encontrado.".into(),
-                detail: None,
-            };
-        };
-
-        let client = match reqwest::Client::builder()
-            .user_agent("ForgePC-Updater/1.0")
-            .build()
-        {
-            Ok(c) => c,
-            Err(e) => {
-                return TaskResult {
-                    ok: false,
-                    message: e.to_string(),
-                    detail: None,
-                }
-            }
-        };
-
-        let resp = match client.get(url).send().await {
-            Ok(r) => r,
-            Err(e) => {
-                return TaskResult {
-                    ok: false,
-                    message: format!("Erro de rede ao baixar atualização: {}", e),
-                    detail: None,
-                }
-            }
-        };
-        if !resp.status().is_success() {
-            return TaskResult {
-                ok: false,
-                message: format!("Download retornou HTTP {}.", resp.status()),
-                detail: None,
+                message: "A pasta do ForgePC é protegida. Abra como Administrador para atualizar.".into(),
+                detail: Some("needs_admin".into()),
             };
         }
+        return fail(app, format!("Não foi possível gravar a atualização: {}", e));
+    }
 
-        let total_bytes = resp.content_length().unwrap_or((expected_mb * 1_048_576.0) as u64);
-        let total_mb = total_bytes as f64 / 1_048_576.0;
-        let mut out_file = match File::create(&tmp_exe) {
-            Ok(f) => f,
-            Err(e) => {
-                return TaskResult {
-                    ok: false,
-                    message: format!("Erro ao criar arquivo temporário: {}", e),
-                    detail: None,
-                }
-            }
-        };
+    emit_log(app, "info", source, format!("Baixando {}...", latest));
+    let total_mb = target.size_bytes as f64 / 1_048_576.0;
+    emit_progress(app, 1, 0.0, total_mb, "downloading");
 
-        let mut stream = resp.bytes_stream();
-        let mut downloaded: u64 = 0;
-        let mut last_pct: u8 = 0;
-        let mut stream_err: Option<String> = None;
-
-        while let Some(chunk) = stream.next().await {
-            match chunk {
-                Ok(bytes) => {
-                    if let Err(e) = out_file.write_all(&bytes) {
-                        stream_err = Some(e.to_string());
-                        break;
-                    }
-                    downloaded += bytes.len() as u64;
-                    let pct = if total_bytes > 0 {
-                        ((downloaded * 97) / total_bytes).min(97) as u8
-                    } else {
-                        50
-                    };
-                    if pct > last_pct {
-                        last_pct = pct;
-                        emit_progress(
-                            app,
-                            pct,
-                            downloaded as f64 / 1_048_576.0,
-                            total_mb,
-                            "downloading",
-                        );
-                    }
-                }
-                Err(e) => {
-                    stream_err = Some(format!("Erro durante o download: {}", e));
-                    break;
-                }
-            }
-        }
-        let _ = out_file.flush();
-        match stream_err {
-            Some(e) => Err(e),
-            None => Ok(()),
+    let digest = match download_to(app, &target, &tmp_exe).await {
+        Ok(d) => d,
+        Err(e) => {
+            let _ = fs::remove_file(&tmp_exe);
+            return fail(app, e);
         }
     };
 
-    if let Err(e) = dl_result {
+    emit_progress(app, 97, total_mb, total_mb, "verifying");
+    if digest != target.sha256 {
         let _ = fs::remove_file(&tmp_exe);
-        emit_log(app, "error", source, &e);
-        return TaskResult {
-            ok: false,
-            message: e,
-            detail: None,
-        };
+        return fail(
+            app,
+            "Falha na verificação de integridade (SHA256 diferente). Atualização cancelada.",
+        );
     }
-
-    emit_progress(app, 99, expected_mb, expected_mb, "verifying");
-    if let Err(e) = verify_pe_file(&tmp_exe) {
+    if let Err(e) = verify_pe_header(&tmp_exe) {
         let _ = fs::remove_file(&tmp_exe);
-        emit_log(app, "error", source, &e);
-        return TaskResult {
-            ok: false,
-            message: e,
-            detail: None,
-        };
+        return fail(app, e);
     }
 
-    // Create safe swap-and-relaunch script in %TEMP%
-    let pid = std::process::id();
-    let script_path = std::env::temp_dir().join("forgepc_apply_update.cmd");
-    let current_str = current_exe.to_string_lossy().replace('"', "");
-    let tmp_str = tmp_exe.to_string_lossy().replace('"', "");
-
-    let cmd_script = format!(
-        "@echo off\r\n\
-        setlocal\r\n\
-        :waitloop\r\n\
-        tasklist /FI \"PID eq {pid}\" 2>NUL | find /I \"{pid}\" >NUL\r\n\
-        if not errorlevel 1 (\r\n\
-          timeout /t 1 /nobreak >NUL\r\n\
-          goto waitloop\r\n\
-        )\r\n\
-        set tries=0\r\n\
-        :moveloop\r\n\
-        move /Y \"{tmp}\" \"{cur}\" >NUL 2>&1\r\n\
-        if errorlevel 1 (\r\n\
-          set /a tries+=1\r\n\
-          if %tries% LSS 12 (\r\n\
-            timeout /t 1 /nobreak >NUL\r\n\
-            goto moveloop\r\n\
-          )\r\n\
-        )\r\n\
-        start \"\" \"{cur}\"\r\n\
-        del \"%~f0\" >NUL 2>&1\r\n",
-        pid = pid,
-        tmp = tmp_str,
-        cur = current_str
-    );
-
-    if let Err(e) = fs::write(&script_path, cmd_script) {
+    // Troca: atual → .old.exe, novo → atual.
+    emit_progress(app, 99, total_mb, total_mb, "restarting");
+    let _ = fs::remove_file(&old_exe);
+    let old_exe = if old_exe.exists() {
+        // .old anterior ainda travado (processo antigo vivo): usa nome único.
+        sibling_with_suffix(&current_exe, &format!(".old-{}.exe", std::process::id()))
+    } else {
+        old_exe
+    };
+    if let Err(e) = fs::rename(&current_exe, &old_exe) {
         let _ = fs::remove_file(&tmp_exe);
-        return TaskResult {
-            ok: false,
-            message: format!("Erro ao preparar script de atualização: {}", e),
-            detail: None,
-        };
+        return fail(app, format!("Não foi possível substituir o executável: {}", e));
+    }
+    if let Err(e) = fs::rename(&tmp_exe, &current_exe) {
+        let _ = fs::rename(&old_exe, &current_exe);
+        let _ = fs::remove_file(&tmp_exe);
+        return fail(app, format!("Não foi possível instalar a nova versão: {}", e));
     }
 
-    emit_progress(app, 100, expected_mb, expected_mb, "restarting");
-    emit_log(
-        app,
-        "success",
-        source,
-        format!("Atualização {} pronta! Reiniciando ForgePC...", latest_version),
-    );
+    let rollback = |reason: String| -> TaskResult {
+        let bad = sibling_with_suffix(&current_exe, ".failed.exe");
+        let _ = fs::remove_file(&bad);
+        let _ = fs::rename(&current_exe, &bad);
+        let _ = fs::rename(&old_exe, &current_exe);
+        let _ = fs::remove_file(&bad);
+        fail(app, format!("{} A versão anterior foi restaurada.", reason))
+    };
 
-    let spawn_res = Command::new("cmd")
-        .args(["/C", &script_path.to_string_lossy()])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn();
+    let mut child = match spawn_updated(&current_exe) {
+        Ok(c) => c,
+        Err(e) => return rollback(format!("A nova versão não iniciou ({}).", e)),
+    };
 
-    if let Err(e) = spawn_res {
-        return TaskResult {
-            ok: false,
-            message: format!("Erro ao aplicar atualização: {}", e),
-            detail: None,
-        };
+    // Se a versão nova morrer logo na partida, desfaz a troca.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    if let Ok(Some(status)) = child.try_wait() {
+        return rollback(format!(
+            "A nova versão fechou ao iniciar (código {:?}).",
+            status.code()
+        ));
     }
+
+    emit_progress(app, 100, total_mb, total_mb, "restarting");
+    emit_log(app, "success", source, format!("ForgePC atualizado para {}.", latest));
 
     let app_exit = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(350));
+        std::thread::sleep(Duration::from_millis(250));
         app_exit.exit(0);
     });
 
     TaskResult {
         ok: true,
-        message: format!("Atualizando para {} e reiniciando...", latest_version),
+        message: format!("Atualizado para {}. Reiniciando...", latest),
         detail: None,
     }
+}
+
+/// Chamado no `setup`: registra a versão anterior (se veio de uma atualização)
+/// e limpa `.old.exe`, `.failed.exe` e temporários deixados ao lado do executável.
+pub fn finish_pending_update() {
+    if let Some(prev) = std::env::args().find_map(|a| a.strip_prefix(UPDATED_FROM_ARG).map(String::from)) {
+        *UPDATED_FROM.lock().unwrap() = Some(display_version(&prev));
+    }
+
+    let Ok(current_exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(dir) = current_exe.parent().map(Path::to_path_buf) else {
+        return;
+    };
+    let stem = current_exe
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+
+    std::thread::spawn(move || {
+        // O processo antigo pode levar alguns segundos para fechar e liberar o arquivo.
+        for _ in 0..40 {
+            let mut pending = 0;
+            if let Ok(entries) = fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_lowercase();
+                    let leftover = name.starts_with(&format!("{}.old", stem))
+                        || name == format!("{}.failed.exe", stem)
+                        || name == format!("{}{}", stem, TMP_SUFFIX)
+                        || name == "forgepc_update.tmp.exe";
+                    if leftover && fs::remove_file(entry.path()).is_err() {
+                        pending += 1;
+                    }
+                }
+            }
+            if pending == 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+}
+
+/// Versão anterior quando este processo foi iniciado por uma atualização (para o aviso na UI).
+pub fn take_updated_from() -> Option<String> {
+    UPDATED_FROM.lock().unwrap().take()
 }

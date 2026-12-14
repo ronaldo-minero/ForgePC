@@ -31,6 +31,7 @@ import {
   saveProfileJson,
   subscribeHardwareChanged,
   subscribeTaskLogs,
+  takePostUpdateVersion,
   upgradeWingetApp,
 } from "./lib/tauriBridge";
 import type {
@@ -95,6 +96,19 @@ export default function App() {
       setToast((cur) => (cur?.id === id ? null : cur));
     }, 4200);
   }, []);
+
+  // Aviso único (após a splash) quando este processo foi iniciado pelo auto-updater
+  const [postUpdateFrom, setPostUpdateFrom] = useState<string | null>(null);
+  useEffect(() => {
+    takePostUpdateVersion()
+      .then(setPostUpdateFrom)
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (showIntro || !postUpdateFrom) return;
+    pushToast("success", `ForgePC atualizado com sucesso (antes: ${postUpdateFrom}).`);
+    setPostUpdateFrom(null);
+  }, [showIntro, postUpdateFrom, pushToast]);
 
   const appendLocalLog = useCallback(
     (level: TaskLogEvent["level"], source: string, message: string) => {

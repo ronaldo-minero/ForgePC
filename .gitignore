@@ -30,3 +30,6 @@ desktop.ini
 .idea/
 .env
 .env.local
+
+# Manifesto do auto-updater (gerado por scripts/pack-exe.ps1, publicado na Release)
+latest.json

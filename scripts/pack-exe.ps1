@@ -1,12 +1,33 @@
 ﻿param(
-    [switch]$IncludeEmbeddedFivem
+    [switch]$IncludeEmbeddedFivem,
+    [string]$Notes = ''
 )
 
 $ErrorActionPreference = 'Stop'
-$root = 'c:\Users\ronal\Downloads\Ronaldo Port'
+$root = Split-Path -Parent $PSScriptRoot
 $exeSrc = Join-Path $root 'src-tauri\target\release\forgepc.exe'
 $zipSrc = Join-Path $root 'src-tauri\assets\fivem\ks_graphic_v3.zip'
 $exeDst = Join-Path $root 'ForgePC.exe'
+
+# Gera latest.json (manifesto do auto-updater) ao lado do ForgePC.exe.
+# Publique os DOIS arquivos na Release: gh release create vX.Y.Z .\ForgePC.exe .\latest.json
+function Write-UpdateManifest([string]$exePath) {
+    $cargo = Get-Content -Raw (Join-Path $root 'src-tauri\Cargo.toml')
+    if ($cargo -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw 'Versao nao encontrada no Cargo.toml' }
+    $version = $Matches[1]
+    $sha = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $manifest = [ordered]@{
+        version = $version
+        url     = "https://github.com/ronaldo-minero/ForgePC/releases/download/v$version/ForgePC.exe"
+        sha256  = $sha
+        size    = (Get-Item $exePath).Length
+        notes   = $Notes
+    }
+    $json = $manifest | ConvertTo-Json
+    $out = Join-Path $root 'latest.json'
+    [System.IO.File]::WriteAllText($out, $json, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Output ("MANIFEST_OK version=v{0} sha256={1} -> {2}" -f $version, $sha, $out)
+}
 
 $running = Get-Process -Name 'ForgePC' -ErrorAction SilentlyContinue
 if ($running) {
@@ -20,6 +41,7 @@ if (-not $IncludeEmbeddedFivem) {
     $fi = Get-Item $exeDst
     $sha = (Get-FileHash -Path $exeDst -Algorithm SHA256).Hash
     Write-Output ("LIGHT_EXE_OK size={0:N2} MB mode=lightweight sha256={1}" -f ($fi.Length / 1MB), $sha)
+    Write-UpdateManifest $exeDst
     exit 0
 }
 
@@ -68,3 +90,4 @@ $z.Dispose()
 $fi = Get-Item $exeDst
 $sha = (Get-FileHash -Path $exeDst -Algorithm SHA256).Hash
 Write-Output ("PACKED_EXE_OK size={0:N2} MB entries={1} magic=FGPCZIP1 sha256={2}" -f ($fi.Length / 1MB), $entryCount, $sha)
+Write-UpdateManifest $exeDst

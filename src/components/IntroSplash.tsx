@@ -5,6 +5,7 @@ import {
   checkSelfUpdate,
   getFivemPluginStatus,
   installFivemPlugin,
+  relaunchAsAdmin,
   subscribePluginDownloadProgress,
   subscribeSelfUpdateProgress,
 } from "../lib/tauriBridge";
@@ -109,6 +110,7 @@ export function IntroSplash({
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState<SelfUpdateProgress | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateNeedsAdmin, setUpdateNeedsAdmin] = useState(false);
   const [installingPlugin, setInstallingPlugin] = useState(false);
   const [pluginProgress, setPluginProgress] = useState<PluginDownloadProgress | null>(null);
   const [pluginError, setPluginError] = useState<string | null>(null);
@@ -129,8 +131,17 @@ export function IntroSplash({
   phaseRef.current = phase;
   const finishedRef = useRef(false);
   const startedRef = useRef(false);
+  // Pular a intro nunca pula a checagem de atualização: só acelera até o resultado.
+  const checkDoneRef = useRef(false);
+  const skipRequestedRef = useRef(false);
+  const skipResolverRef = useRef<(() => void) | null>(null);
 
   const triggerExit = useCallback(() => {
+    if (!checkDoneRef.current) {
+      skipRequestedRef.current = true;
+      skipResolverRef.current?.();
+      return;
+    }
     if (
       finishedRef.current ||
       downloadingRef.current ||
@@ -208,7 +219,7 @@ export function IntroSplash({
     playStartupSound("brand");
     timers.push(window.setTimeout(() => active && setPhaseProgress(36), 350));
 
-    // Check GitHub Releases in parallel right away (max 2.5s wait so boot stays fast)
+    // Check GitHub Releases in parallel right away (Rust já faz retry; teto de 12s para não travar o boot)
     const checkPromise: Promise<SelfUpdateInfo | null> = Promise.race([
       checkSelfUpdate()
         .then((info) => {
@@ -220,40 +231,49 @@ export function IntroSplash({
         })
         .catch(() => null),
       new Promise<null>((resolve) => {
-        timers.push(window.setTimeout(() => resolve(null), 2800));
+        timers.push(window.setTimeout(() => resolve(null), 12000));
       }),
     ]);
 
-    // Act 1 (2.1s) -> Act 2 (Update Check — clearly readable before advancing)
-    timers.push(
-      window.setTimeout(async () => {
-        if (!active || finishedRef.current) return;
-        setPhase("checking");
-        setPhaseProgress(56);
+    const brandDone = new Promise<void>((resolve) => {
+      skipResolverRef.current = resolve;
+      timers.push(window.setTimeout(resolve, 2100));
+    });
 
-        const minBeat = new Promise((r) => {
-          timers.push(window.setTimeout(r, 1200));
-        });
-        const [info] = await Promise.all([checkPromise, minBeat]);
-        if (!active || finishedRef.current) return;
+    // Act 1 (2.1s ou até o usuário pular) -> Act 2 (Update Check)
+    (async () => {
+      await brandDone;
+      if (!active || finishedRef.current) return;
+      setPhase("checking");
+      setPhaseProgress(56);
 
-        if (info && info.updateAvailable) {
-          setPhase("update_ready");
-          setPhaseProgress(75);
-        } else {
-          setPhase("uptodate");
-          setPhaseProgress(78);
-          playStartupSound("uptodate");
-          timers.push(
-            window.setTimeout(() => {
-              if (active && !finishedRef.current) {
-                proceedAfterUpdateCheck();
-              }
-            }, 1550)
-          );
-        }
-      }, 2100)
-    );
+      const minBeat = new Promise((r) => {
+        timers.push(window.setTimeout(r, skipRequestedRef.current ? 0 : 1200));
+      });
+      const [info] = await Promise.all([checkPromise, minBeat]);
+      if (!active || finishedRef.current) return;
+      checkDoneRef.current = true;
+
+      if (info && info.updateAvailable) {
+        // Atualização automática e obrigatória: começa a baixar sem clique.
+        setPhase("update_ready");
+        setPhaseProgress(75);
+        startUpdateRef.current();
+      } else if (skipRequestedRef.current) {
+        triggerExit();
+      } else {
+        setPhase("uptodate");
+        setPhaseProgress(78);
+        playStartupSound("uptodate");
+        timers.push(
+          window.setTimeout(() => {
+            if (active && !finishedRef.current) {
+              proceedAfterUpdateCheck();
+            }
+          }, 1550)
+        );
+      }
+    })();
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -302,28 +322,24 @@ export function IntroSplash({
   };
 
   const handleDownloadUpdate = async () => {
-    if (!updateInfo || downloading) return;
+    if (downloadingRef.current) return;
+    downloadingRef.current = true;
     setDownloading(true);
     setUpdateError(null);
-    setProgress({
-      percent: 1,
-      downloadedMb: 0,
-      totalMb: updateInfo.assetSizeMb || 427,
-      stage: "downloading",
-    });
+    setUpdateNeedsAdmin(false);
+    setProgress({ percent: 1, downloadedMb: 0, totalMb: 0, stage: "downloading" });
 
-    const res = await applySelfUpdate(
-      updateInfo.downloadUrl ?? null,
-      updateInfo.latestVersion,
-      updateInfo.assetSizeMb || 427,
-      updateInfo.usedGhCli
-    );
+    const res = await applySelfUpdate();
 
     if (!res.ok) {
+      downloadingRef.current = false;
       setDownloading(false);
       setUpdateError(res.message);
+      setUpdateNeedsAdmin(res.detail === "needs_admin");
     }
   };
+  const startUpdateRef = useRef(handleDownloadUpdate);
+  startUpdateRef.current = handleDownloadUpdate;
 
   const cleanName = username.trim() || "Usuário";
   const canClickToSkip =
@@ -490,11 +506,11 @@ export function IntroSplash({
           className="relative z-10 flex flex-col items-center text-center px-8 max-w-lg w-full intro-stage-enter"
         >
           <div className="text-[10.5px] font-mono-code uppercase tracking-[0.24em] text-zinc-400 mb-2">
-            Nova versão disponível
+            Atualização automática
           </div>
 
           <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-white">
-            Atualização do ForgePC
+            {updateError ? "Não foi possível atualizar" : "Atualizando o ForgePC"}
           </h2>
 
           <div className="mt-4 flex items-center gap-3 font-mono-code text-sm">
@@ -527,8 +543,9 @@ export function IntroSplash({
                       : `Baixando ${updateInfo.latestVersion}...`}
                 </span>
                 <span>
-                  {progress.percent}% ({progress.downloadedMb.toFixed(0)} /{" "}
-                  {progress.totalMb.toFixed(0)} MB)
+                  {progress.percent}%
+                  {progress.totalMb > 0 &&
+                    ` (${progress.downloadedMb.toFixed(1)} / ${progress.totalMb.toFixed(1)} MB)`}
                 </span>
               </div>
               <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
@@ -546,23 +563,33 @@ export function IntroSplash({
             </p>
           )}
 
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
-            <button
-              onClick={handleDownloadUpdate}
-              disabled={downloading}
-              className="btn-mono-primary px-5 py-2.5 rounded-xl text-xs cursor-pointer disabled:opacity-50 flex items-center gap-2"
-            >
-              <Download className="w-3.5 h-3.5" />
-              {downloading ? "Atualizando ForgePC..." : "Baixar e Atualizar Agora"}
-            </button>
-            <button
-              onClick={() => proceedAfterUpdateCheck()}
-              disabled={downloading}
-              className="btn-mono-secondary px-4 py-2.5 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-40"
-            >
-              Continuar sem atualizar
-            </button>
-          </div>
+          {updateError && !downloading && (
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              {updateNeedsAdmin ? (
+                <button
+                  onClick={() => relaunchAsAdmin()}
+                  className="btn-mono-primary px-5 py-2.5 rounded-xl text-xs cursor-pointer flex items-center gap-2"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Atualizar como Administrador
+                </button>
+              ) : (
+                <button
+                  onClick={handleDownloadUpdate}
+                  className="btn-mono-primary px-5 py-2.5 rounded-xl text-xs cursor-pointer flex items-center gap-2"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Tentar novamente
+                </button>
+              )}
+              <button
+                onClick={() => proceedAfterUpdateCheck()}
+                className="btn-mono-secondary px-4 py-2.5 rounded-xl text-xs font-medium cursor-pointer"
+              >
+                Continuar sem atualizar
+              </button>
+            </div>
+          )}
         </div>
       )}
 

@@ -104,27 +104,23 @@ export async function checkSelfUpdate(): Promise<SelfUpdateInfo> {
       notes: "",
       statusMessage: "ForgePC v1.0.0 está atualizado.",
       checkedOk: true,
-      usedGhCli: false,
     };
   }
   return invoke<SelfUpdateInfo>("check_self_update");
 }
 
-export async function applySelfUpdate(
-  downloadUrl: string | null | undefined,
-  latestVersion: string,
-  expectedMb: number,
-  useGhCli: boolean
-): Promise<TaskResult> {
+/** Baixa, verifica (SHA256) e aplica a versão encontrada na última checagem. O Rust escolhe a URL. */
+export async function applySelfUpdate(): Promise<TaskResult> {
   if (!isTauriEnv()) {
-    return { ok: true, message: `[Preview] Atualizando para ${latestVersion}...` };
+    return { ok: true, message: "[Preview] Atualizando..." };
   }
-  return invoke<TaskResult>("apply_self_update", {
-    downloadUrl: downloadUrl ?? null,
-    latestVersion,
-    expectedMb,
-    useGhCli,
-  });
+  return invoke<TaskResult>("apply_self_update");
+}
+
+/** Versão anterior quando o app acabou de ser atualizado (só retorna uma vez por execução). */
+export async function takePostUpdateVersion(): Promise<string | null> {
+  if (!isTauriEnv()) return null;
+  return (await invoke<string | null>("take_post_update_version")) ?? null;
 }
 
 export async function subscribeSelfUpdateProgress(

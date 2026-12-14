@@ -263,7 +263,6 @@ pub struct SelfUpdateInfo {
     pub notes: String,
     pub status_message: String,
     pub checked_ok: bool,
-    pub used_gh_cli: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
