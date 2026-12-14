@@ -40,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File ".\scripts\pack-exe.ps1"
 
 Atualização **automática e obrigatória na abertura** (`src-tauri/src/self_updater.rs` + `IntroSplash.tsx`):
 
-1. **Checagem**: lê `https://github.com/ronaldo-minero/ForgePC/releases/latest/download/latest.json` (link de download, **sem o limite de 60 req/h da API REST**), com 1 retry. Se a Release não tiver `latest.json`, cai para a API REST e usa o `digest` SHA256 do asset `ForgePC.exe`.
+1. **Checagem**: lê `https://github.com/ronaldo-minero/ForgePC/releases/latest/download/latest.json?t=<nonce>` (link de download, **sem o limite de 60 req/h da API REST**; o `?t=` evita o cache de alguns minutos do redirecionamento `latest` logo após uma Release), com 1 retry. Se a Release não tiver `latest.json`, cai para a API REST e usa o `digest` SHA256 do asset `ForgePC.exe`.
 2. **Comparação**: `CARGO_PKG_VERSION` vs `version` do manifesto (semver).
 3. **Download automático** (sem clique) ao lado do `.exe` atual como `ForgePC.update.tmp`, conferindo tamanho, **SHA256** e cabeçalho `MZ`. A URL vem só do Rust (o frontend não escolhe o que é baixado).
 4. **Troca**: renomeia o `.exe` em execução para `ForgePC.old.exe` (Windows permite), move o novo para o lugar e o inicia com `--forgepc-updated-from=<versão>`. Se o novo processo fechar nos primeiros 2,5s, a troca é desfeita (rollback).

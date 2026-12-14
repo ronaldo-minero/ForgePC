@@ -2,7 +2,8 @@
 //!
 //! Fluxo:
 //! 1. `check_self_update` lê `latest.json` da última Release
-//!    (`github.com/<owner>/<repo>/releases/latest/download/latest.json`, sem limite da API REST).
+//!    (`github.com/<owner>/<repo>/releases/latest/download/latest.json?t=<nonce>`, sem limite da
+//!    API REST; o `?t=` evita o redirecionamento em cache logo após uma Release nova).
 //!    Se o manifesto não existir, usa a API REST como fallback (digest SHA256 do asset).
 //! 2. `download_and_apply_self_update` baixa o novo `.exe` ao lado do atual, confere tamanho,
 //!    SHA256 e assinatura PE, renomeia o `.exe` em execução para `<nome>.old.exe` (o Windows
@@ -99,9 +100,15 @@ enum FetchError {
 }
 
 async fn fetch_manifest(client: &reqwest::Client) -> Result<(ReleaseTarget, String), FetchError> {
+    // Parâmetro único por checagem: o redirecionamento de "releases/latest" fica em cache no
+    // GitHub por alguns minutos após uma Release nova e devolveria o manifesto anterior.
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
     let url = format!(
-        "https://github.com/{}/{}/releases/latest/download/latest.json",
-        GITHUB_OWNER, GITHUB_REPO
+        "https://github.com/{}/{}/releases/latest/download/latest.json?t={}",
+        GITHUB_OWNER, GITHUB_REPO, nonce
     );
     let mut last_net_err = String::new();
     for attempt in 0..2 {
