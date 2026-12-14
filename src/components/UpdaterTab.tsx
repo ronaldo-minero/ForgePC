@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   HardDrive,
+  Minus,
   Monitor,
   Package,
   RefreshCw,
@@ -30,11 +31,14 @@ import {
   relaunchAsAdmin,
   scanDriversAndBios,
   subscribeDriverDownloadProgress,
+  subscribeDriverScanSteps,
   subscribeSelfUpdateProgress,
 } from "../lib/tauriBridge";
 import type {
   DriverBiosScanReport,
   DriverDownloadProgress,
+  DriverScanStep,
+  DriverScanStepId,
   DriverUpdateItem,
   SelfUpdateInfo,
   SelfUpdateProgress,
@@ -75,6 +79,109 @@ function formatAgeLabel(ageDays: number | null | undefined): string {
   }
   const years = (ageDays / 365.25).toFixed(1).replace(".", ",");
   return `${years} anos`;
+}
+
+const SCAN_STEPS: { id: DriverScanStepId; label: string }[] = [
+  { id: "local", label: "BIOS, placa-mãe e drivers instalados" },
+  { id: "windows_update", label: "Windows Update (drivers e firmware)" },
+  { id: "nvidia", label: "Driver oficial da NVIDIA" },
+  { id: "motherboard", label: "Site do fabricante da placa-mãe" },
+];
+
+const SCAN_STATE_LABEL: Record<string, string> = {
+  waiting: "Na fila",
+  running: "Verificando...",
+  done: "Pronto",
+  skipped: "Não se aplica",
+  error: "Indisponível",
+};
+
+/** Lista de etapas da varredura com progresso real vindo do backend. */
+function DriverScanProgress({
+  steps,
+  elapsed,
+  compact = false,
+}: {
+  steps: Partial<Record<DriverScanStepId, DriverScanStep>>;
+  elapsed: number;
+  compact?: boolean;
+}) {
+  const finished = SCAN_STEPS.filter((s) => {
+    const st = steps[s.id]?.state;
+    return st === "done" || st === "skipped" || st === "error";
+  }).length;
+  const pct = Math.max(6, Math.round((finished / SCAN_STEPS.length) * 100));
+  const wuaRunning = steps.windows_update?.state === "running";
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className={`mono-card rounded-2xl ${compact ? "p-4 space-y-3" : "p-6 sm:p-8 space-y-5"}`}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <RefreshCw className={`${compact ? "w-4 h-4" : "w-5 h-5"} text-white animate-spin shrink-0`} />
+          <div className="min-w-0">
+            <p className={`${compact ? "text-[13px]" : "text-[15px]"} font-semibold text-white`}>
+              Verificando drivers e BIOS
+            </p>
+            {!compact && (
+              <p className="text-[12.5px] text-zinc-400">
+                Pode levar até 1 minuto. Você pode continuar usando o app enquanto isso.
+              </p>
+            )}
+          </div>
+        </div>
+        <span className="shrink-0 font-mono-code text-[13px] text-zinc-200 tabular-nums">
+          {finished}/{SCAN_STEPS.length} · {elapsed}s
+        </span>
+      </div>
+
+      <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+        <div className="h-full rounded-full bg-white transition-[width] duration-500 ease-out" style={{ width: `${pct}%` }} />
+      </div>
+
+      <ul className={`grid gap-1.5 ${compact ? "sm:grid-cols-2" : ""}`}>
+        {SCAN_STEPS.map((s) => {
+          const state = steps[s.id]?.state ?? "waiting";
+          return (
+            <li
+              key={s.id}
+              className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 ${
+                state === "running" ? "border-white/[0.18] bg-white/[0.04]" : "border-white/[0.06] bg-[#0A0A0C]"
+              }`}
+            >
+              <span className="w-4 h-4 shrink-0 flex items-center justify-center">
+                {state === "running" ? (
+                  <RefreshCw className="w-3.5 h-3.5 text-white animate-spin" />
+                ) : state === "done" ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-300" />
+                ) : state === "error" ? (
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-300" />
+                ) : state === "skipped" ? (
+                  <Minus className="w-3.5 h-3.5 text-zinc-500" />
+                ) : (
+                  <span className="w-1.5 h-1.5 rounded-full bg-zinc-600" />
+                )}
+              </span>
+              <span title={s.label} className={`flex-1 min-w-0 truncate text-[12.5px] ${state === "waiting" || state === "skipped" ? "text-zinc-500" : "text-zinc-100"}`}>
+                {s.label}
+              </span>
+              <span className="shrink-0 text-[11.5px] font-mono-code text-zinc-400">{SCAN_STATE_LABEL[state]}</span>
+            </li>
+          );
+        })}
+      </ul>
+
+      {wuaRunning && elapsed >= 8 && (
+        <p className="text-[12px] text-zinc-400">
+          O Windows Update é a parte mais lenta: ele consulta o catálogo oficial da Microsoft para o seu hardware.
+        </p>
+      )}
+    </div>
+  );
 }
 
 function DriverCategoryIcon({ category }: { category: string }) {
@@ -121,6 +228,30 @@ export function UpdaterTab({
   const [driverProgress, setDriverProgress] = useState<DriverDownloadProgress | null>(null);
   const [showInstalledDrivers, setShowInstalledDrivers] = useState(false);
   const [driverCategoryFilter, setDriverCategoryFilter] = useState<string>("Todos");
+  const [scanSteps, setScanSteps] = useState<Partial<Record<DriverScanStepId, DriverScanStep>>>({});
+  const [scanStartedAt, setScanStartedAt] = useState<number | null>(null);
+  const [scanElapsed, setScanElapsed] = useState(0);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    subscribeDriverScanSteps((ev) => setScanSteps((prev) => ({ ...prev, [ev.step]: ev }))).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!scanningDrivers || scanStartedAt == null) return;
+    const tick = () => setScanElapsed(Math.floor((Date.now() - scanStartedAt) / 1000));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [scanningDrivers, scanStartedAt]);
 
   useEffect(() => {
     let unlistenSelf: (() => void) | undefined;
@@ -140,6 +271,9 @@ export function UpdaterTab({
   }, []);
 
   const handleScanDriversAndBios = useCallback(async () => {
+    setScanSteps({});
+    setScanElapsed(0);
+    setScanStartedAt(Date.now());
     setScanningDrivers(true);
     try {
       const report = await scanDriversAndBios();
@@ -403,9 +537,14 @@ export function UpdaterTab({
                 : "text-zinc-400 hover:text-white"
             }`}
           >
-            <Cpu className="w-3.5 h-3.5" />
+            {scanningDrivers ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Cpu className="w-3.5 h-3.5" />
+            )}
             Drivers & BIOS
-            {driverPendingCount > 0 && (
+            {scanningDrivers && <span className="sr-only">(verificando)</span>}
+            {!scanningDrivers && driverPendingCount > 0 && (
               <span
                 className={`px-1.5 py-0.5 rounded text-[10px] font-mono-code leading-none ${
                   subTab === "drivers"
@@ -464,7 +603,7 @@ export function UpdaterTab({
                   </span>
                 </>
               ) : (
-                <span>Consultando BIOS, drivers instalados, NVIDIA e Windows Update...</span>
+                <span>{scanningDrivers ? "Verificando..." : "Ainda não verificado."}</span>
               )}
             </div>
 
@@ -493,16 +632,12 @@ export function UpdaterTab({
             </div>
           </div>
 
+          {scanningDrivers && driverReport && (
+            <DriverScanProgress steps={scanSteps} elapsed={scanElapsed} compact />
+          )}
+
           {scanningDrivers && !driverReport ? (
-            <div className="mono-card rounded-2xl p-12 text-center space-y-3">
-              <RefreshCw className="w-6 h-6 text-white animate-spin mx-auto" />
-              <p className="text-sm font-medium text-zinc-200">
-                Analisando BIOS, placa-mãe, drivers instalados e catálogo oficial...
-              </p>
-              <p className="text-xs font-mono-code text-zinc-500">
-                Consultando Windows Update Agent + API NVIDIA + Fabricante da Placa-mãe
-              </p>
-            </div>
+            <DriverScanProgress steps={scanSteps} elapsed={scanElapsed} />
           ) : bios ? (
             <>
               {/* BIOS & Motherboard Card */}

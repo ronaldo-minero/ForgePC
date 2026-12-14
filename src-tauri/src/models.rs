@@ -632,6 +632,16 @@ pub struct DriverBiosScanReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DriverScanStep {
+    /// "local" | "windows_update" | "nvidia" | "motherboard"
+    pub step: String,
+    /// "running" | "done" | "skipped" | "error"
+    pub state: String,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DriverDownloadProgress {
     pub driver_id: String,
     pub percent: u8,

@@ -1,5 +1,5 @@
 use crate::models::{
-    BiosUpdateInfo, DriverBiosScanReport, DriverDownloadProgress, DriverUpdateItem,
+    BiosUpdateInfo, DriverBiosScanReport, DriverDownloadProgress, DriverScanStep, DriverUpdateItem,
     InstalledDriverItem, TaskResult,
 };
 use crate::system_ops::{emit_log, get_portable_paths};
@@ -676,7 +676,16 @@ async fn check_asus_bios_online(
     Some((status.to_string(), latest_ver, latest_date, notes, dl_url))
 }
 
+/// Avisa o front sobre cada etapa da varredura (evento "driver-scan-step").
+fn emit_scan_step(app: &AppHandle, step: &str, state: &str, detail: Option<String>) {
+    let _ = app.emit(
+        "driver-scan-step",
+        DriverScanStep { step: step.to_string(), state: state.to_string(), detail },
+    );
+}
+
 pub async fn scan_drivers_and_bios(app: &AppHandle) -> Result<DriverBiosScanReport, String> {
+    emit_scan_step(app, "local", "running", None);
     emit_log(
         app,
         "info",
@@ -684,9 +693,19 @@ pub async fn scan_drivers_and_bios(app: &AppHandle) -> Result<DriverBiosScanRepo
         "Lendo informações de BIOS, placa-mãe e drivers instalados...",
     );
 
-    let local = tokio::task::spawn_blocking(scan_local_bios_and_drivers)
-        .await
-        .map_err(|e| format!("Erro na thread de leitura local: {}", e))??;
+    let local = match tokio::task::spawn_blocking(scan_local_bios_and_drivers).await {
+        Ok(Ok(l)) => l,
+        Ok(Err(e)) => {
+            emit_scan_step(app, "local", "error", Some(e.clone()));
+            return Err(e);
+        }
+        Err(e) => {
+            let msg = format!("Erro na thread de leitura local: {}", e);
+            emit_scan_step(app, "local", "error", Some(msg.clone()));
+            return Err(msg);
+        }
+    };
+    emit_scan_step(app, "local", "done", Some(format!("{} {}", local.mb_vendor, local.mb_model).trim().to_string()));
 
     let clean_model = clean_motherboard_model(&local.mb_vendor, &local.mb_model);
     let support_url = build_manufacturer_support_url(&local.mb_vendor, &clean_model);
@@ -700,14 +719,28 @@ pub async fn scan_drivers_and_bios(app: &AppHandle) -> Result<DriverBiosScanRepo
     );
 
     // Run WUA driver search, NVIDIA online API, and ASUS BIOS API in parallel!
-    let wua_fut = tokio::task::spawn_blocking(query_windows_update_drivers);
-    let nvidia_fut = check_nvidia_gpu_update(&local.gpus);
     let is_asus = local.mb_vendor.to_ascii_uppercase().contains("ASUS");
+    emit_scan_step(app, "windows_update", "running", None);
+    emit_scan_step(app, "nvidia", "running", None);
+    emit_scan_step(app, "motherboard", if is_asus { "running" } else { "skipped" }, None);
+    let wua_fut = async {
+        let r = tokio::task::spawn_blocking(query_windows_update_drivers).await;
+        let ok = matches!(r, Ok(Ok(_)));
+        emit_scan_step(app, "windows_update", if ok { "done" } else { "error" }, None);
+        r
+    };
+    let nvidia_fut = async {
+        let r = check_nvidia_gpu_update(&local.gpus).await;
+        emit_scan_step(app, "nvidia", if r.0 { "done" } else { "skipped" }, None);
+        r
+    };
     let asus_model = clean_model.clone();
     let cur_bios_ver = local.bios_version.clone();
     let asus_fut = async move {
         if is_asus {
-            check_asus_bios_online(&asus_model, &cur_bios_ver).await
+            let r = check_asus_bios_online(&asus_model, &cur_bios_ver).await;
+            emit_scan_step(app, "motherboard", "done", None);
+            r
         } else {
             None
         }

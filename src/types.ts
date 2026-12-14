@@ -565,6 +565,15 @@ export interface DriverBiosScanReport {
   scannedAt: string;
 }
 
+export type DriverScanStepId = "local" | "windows_update" | "nvidia" | "motherboard";
+export type DriverScanStepState = "running" | "done" | "skipped" | "error";
+
+export interface DriverScanStep {
+  step: DriverScanStepId;
+  state: DriverScanStepState;
+  detail?: string | null;
+}
+
 export interface DriverDownloadProgress {
   driverId: string;
   percent: number;

@@ -9,6 +9,7 @@ import type {
   DnsBenchResult,
   DriverBiosScanReport,
   DriverDownloadProgress,
+  DriverScanStep,
   FivemCacheStatus,
   FivemGraphicsStatus,
   FivemKeybindsStatus,
@@ -1323,8 +1324,31 @@ export async function subscribeStorageScanProgress(
 // Drivers & BIOS Update Checker / Installer
 // ============================================================
 
+/** Preview (navegador): simula as etapas da varredura com os tempos aproximados do app real. */
+const previewScanListeners = new Set<(ev: DriverScanStep) => void>();
+const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function subscribeDriverScanSteps(handler: (ev: DriverScanStep) => void): Promise<UnlistenFn> {
+  if (!isTauriEnv()) {
+    previewScanListeners.add(handler);
+    return () => previewScanListeners.delete(handler);
+  }
+  return listen<DriverScanStep>("driver-scan-step", (e) => handler(e.payload));
+}
+
 export async function scanDriversAndBios(): Promise<DriverBiosScanReport> {
   if (!isTauriEnv()) {
+    const step = (ev: DriverScanStep) => previewScanListeners.forEach((fn) => fn(ev));
+    step({ step: "local", state: "running" });
+    await sleepMs(1200);
+    step({ step: "local", state: "done", detail: "Gigabyte A320M-S2H-CF" });
+    step({ step: "windows_update", state: "running" });
+    step({ step: "nvidia", state: "running" });
+    step({ step: "motherboard", state: "skipped" });
+    await sleepMs(1500);
+    step({ step: "nvidia", state: "done" });
+    await sleepMs(3500);
+    step({ step: "windows_update", state: "done" });
     return {
       bios: {
         motherboardVendor: "Gigabyte Technology Co., Ltd.",
