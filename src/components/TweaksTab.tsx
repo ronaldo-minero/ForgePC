@@ -42,6 +42,7 @@ import type {
   TweakDefinition,
 } from "../types";
 import { SpotlightCard } from "./SpotlightCard";
+import { TabEyebrow } from "./TabEyebrow";
 
 interface TweaksTabProps {
   appliedTweaks: string[];
@@ -273,9 +274,7 @@ export function TweaksTab({
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div className="space-y-1">
-          <div className="text-[10px] font-mono-code uppercase tracking-[0.18em] text-zinc-500">
-            05 // Live Performance & System Tuning
-          </div>
+          <TabEyebrow tab="tweaks" />
           <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
             Otimização do PC & Memória RAM
           </h1>

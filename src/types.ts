@@ -142,6 +142,8 @@ export interface UserProfile {
   onboardingDone?: boolean;
   /** Última aba aberta (restaurada na próxima abertura). */
   lastTab?: TabId | null;
+  /** Ordem das abas na barra lateral (Configurações → Interface). Ausente = ordem padrão. */
+  tabOrder?: TabId[] | null;
   /** Data local (AAAA-MM-DD) da última abertura com a animação completa. */
   lastFullIntroDate?: string | null;
   /** Preset portátil do Medal.tv (restaurado depois de formatar). */

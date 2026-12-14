@@ -24,6 +24,7 @@ import {
   openFolder,
 } from "../lib/tauriBridge";
 import { SpotlightCard } from "./SpotlightCard";
+import { TabEyebrow } from "./TabEyebrow";
 
 interface SkillsTabProps {
   isBusy: boolean;
@@ -85,9 +86,7 @@ export function SkillsTab({ isBusy, onNotify }: SkillsTabProps) {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div className="space-y-1">
-          <div className="text-[10px] font-mono-code uppercase tracking-[0.18em] text-zinc-500">
-            05 // AI Skills Hub
-          </div>
+          <TabEyebrow tab="skills" />
           <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
             Skills para IA
           </h1>

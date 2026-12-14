@@ -61,6 +61,7 @@ import { FivemKeybindsPanel } from "./FivemKeybindsPanel";
 import { MedalConfigPanel } from "./MedalConfigPanel";
 import { ReShadePanel } from "./ReShadePanel";
 import { SpotlightCard } from "./SpotlightCard";
+import { TabEyebrow } from "./TabEyebrow";
 
 interface GamesTabProps {
   games: GameGuide[];
@@ -87,6 +88,15 @@ function GameIcon({ gameId, className = "w-3.5 h-3.5" }: { gameId: string; class
   if (id.includes("val")) return <Flame className={className} />;
   return <Gamepad2 className={className} />;
 }
+
+type FivemSection = "graphics" | "mods" | "reshade" | "keys";
+const FIVEM_SECTION_KEY = "forgepc.fivemSection";
+const FIVEM_SECTIONS: { id: FivemSection; label: string; hint: string }[] = [
+  { id: "graphics", label: "Gráficos & Resolução", hint: "Preset bonito/batata e resolução esticada NVIDIA" },
+  { id: "mods", label: "Mods (Ks Graphic)", hint: "Ks Graphic V3, mods .rpf e mod de som" },
+  { id: "reshade", label: "ReShade & Cache", hint: "Instalador do ReShade, presets e limpeza de cache" },
+  { id: "keys", label: "Teclas (Voz & Aeronaves)", hint: "Keybinds de voz, rádio e aeronaves" },
+];
 
 export function GamesTab({
   games,
@@ -117,6 +127,14 @@ export function GamesTab({
     return () => window.removeEventListener(OPEN_MEDAL_EVENT, open);
   }, []);
   const [folderExists, setFolderExists] = useState<boolean | null>(null);
+  const [fivemSection, setFivemSection] = useState<FivemSection>(() => {
+    const saved = sessionStorage.getItem(FIVEM_SECTION_KEY);
+    return FIVEM_SECTIONS.some((s) => s.id === saved) ? (saved as FivemSection) : "graphics";
+  });
+  const selectFivemSection = (s: FivemSection) => {
+    setFivemSection(s);
+    sessionStorage.setItem(FIVEM_SECTION_KEY, s);
+  };
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [fivemStatus, setFivemStatus] = useState<FivemGraphicsStatus | null>(null);
   const [applyingPreset, setApplyingPreset] = useState<"ultra" | "low" | null>(null);
@@ -521,9 +539,7 @@ export function GamesTab({
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div className="space-y-1">
-          <div className="text-[10px] font-mono-code uppercase tracking-[0.18em] text-zinc-500">
-            03 // Games & Mods
-          </div>
+          <TabEyebrow tab="games" />
           <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
             Jogos & Mods
           </h1>
@@ -673,8 +689,35 @@ export function GamesTab({
           </SpotlightCard>
           )}
 
-          {/* Native FiveM Graphics Switcher (2K ULTRA vs FULL HD LOW + Auto GPU Inject) */}
+          {/* FiveM is split into sections so the page isn't one endless scroll */}
           {isFivemTab && (
+            <div
+              role="tablist"
+              aria-label="Seções do FiveM"
+              className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0B0B0D] border border-white/[0.09] w-fit"
+            >
+              {FIVEM_SECTIONS.map((s) => {
+                const active = fivemSection === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => selectFivemSection(s.id)}
+                    title={s.hint}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      active ? "bg-white text-black font-semibold" : "text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Native FiveM Graphics Switcher (2K ULTRA vs FULL HD LOW + Auto GPU Inject) */}
+          {isFivemTab && fivemSection === "graphics" && (
             <SpotlightCard className="rounded-xl p-4 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-3.5">
                 <div className="space-y-1 min-w-0">
@@ -807,7 +850,7 @@ export function GamesTab({
           )}
 
           {/* Native FiveM NVIDIA 1100x1080 + Full-Screen Scaling Configurator */}
-          {isFivemTab && (
+          {isFivemTab && fivemSection === "graphics" && (
             <SpotlightCard className="rounded-xl p-4 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-3.5">
                 <div className="space-y-1">
@@ -926,7 +969,7 @@ export function GamesTab({
           )}
 
           {/* Native Ks Graphic V3 Mod Pack (Optional Plugin) */}
-          {isFivemTab && (
+          {isFivemTab && fivemSection === "mods" && (
             <SpotlightCard className="rounded-xl p-4 space-y-4">
               {ksStatus && !ksStatus.payloadReady && (
                 <div className="rounded-xl bg-white/[0.04] border border-white/15 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -1222,7 +1265,7 @@ export function GamesTab({
           )}
 
           {/* FiveM Cache Cleaner + ReShade Installer & Configurator */}
-          {isFivemTab && (
+          {isFivemTab && fivemSection === "reshade" && (
             <ReShadePanel
               fivemOverride={fivemOverride}
               onFivemOverrideChange={(p) => setFivemOverride(p)}
@@ -1231,7 +1274,7 @@ export function GamesTab({
           )}
 
           {/* FiveM + GTA V Keybinds (Voice & Aircraft Controls) */}
-          {isFivemTab && <FivemKeybindsPanel onNotify={onNotify} />}
+          {isFivemTab && fivemSection === "keys" && <FivemKeybindsPanel onNotify={onNotify} />}
 
           {/* Native VALORANT NVIDIA 1568x1080 + 1024x1024 + Full-Screen Scaling Configurator */}
           {isValorantTab && (

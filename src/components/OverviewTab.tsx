@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getLivePerfSnapshot, openExternalUrl } from "../lib/tauriBridge";
 import type { AppItem, DriverRecommendation, HardwareInfo, LivePerfSnapshot } from "../types";
 import { SpotlightCard } from "./SpotlightCard";
+import { TabEyebrow } from "./TabEyebrow";
 
 interface OverviewTabProps {
   hardware: HardwareInfo | null;
@@ -113,9 +114,7 @@ export function OverviewTab({
       {/* Minimal Editorial Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div className="space-y-1">
-          <div className="text-[10px] font-mono-code uppercase tracking-[0.18em] text-zinc-500">
-            01 // Hardware Telemetry
-          </div>
+          <TabEyebrow tab="overview" />
           <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
             Diagnóstico do PC & Drivers
           </h1>

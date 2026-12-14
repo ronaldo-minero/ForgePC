@@ -1,6 +1,6 @@
 import type { TabId } from "../types";
 
-/** Ordem das abas (igual à Sidebar). Ctrl+1…9 segue esta ordem. */
+/** Ordem padrão das abas. A ordem real vem do perfil (Configurações → Interface). */
 export const TAB_ORDER: TabId[] = [
   "overview",
   "storage",
@@ -56,10 +56,36 @@ export const TAB_META: Record<TabId, { label: string; hint: string; keywords: st
   },
   settings: {
     label: "Configurações",
-    hint: "Plugin FiveM, perfil e pastas portáteis",
-    keywords: "configuracoes settings plugin perfil exportar importar pasta portatil",
+    hint: "Ordem das abas, plugin FiveM e pastas do ForgePC",
+    keywords: "configuracoes settings ordem abas barra lateral sidebar reorganizar plugin perfil pasta portatil",
   },
 };
+
+/** Configurações fica sempre por último na barra lateral, fora da ordem personalizável. */
+export const PINNED_LAST_TAB: TabId = "settings";
+
+/**
+ * Ordem salva no perfil → ordem válida: ignora abas desconhecidas e repetidas, acrescenta
+ * no fim (na ordem padrão) as que faltam (ex.: abas novas de uma atualização) e mantém
+ * Configurações por último.
+ */
+export function normalizeTabOrder(saved: unknown): TabId[] {
+  const out: TabId[] = [];
+  if (Array.isArray(saved)) {
+    for (const t of saved) {
+      if (isTabId(t) && t !== PINNED_LAST_TAB && !out.includes(t)) out.push(t);
+    }
+  }
+  for (const t of TAB_ORDER) {
+    if (t !== PINNED_LAST_TAB && !out.includes(t)) out.push(t);
+  }
+  out.push(PINNED_LAST_TAB);
+  return out;
+}
+
+export function isDefaultTabOrder(order: TabId[]): boolean {
+  return order.length === TAB_ORDER.length && order.every((t, i) => t === TAB_ORDER[i]);
+}
 
 export function isTabId(value: unknown): value is TabId {
   return typeof value === "string" && (TAB_ORDER as string[]).includes(value);

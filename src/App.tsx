@@ -31,7 +31,8 @@ import { TitleBar } from "./components/TitleBar";
 import { TweaksTab } from "./components/TweaksTab";
 import { UpdaterTab } from "./components/UpdaterTab";
 import { DEFAULT_PROFILE, TWEAKS_CATALOG } from "./data/defaultProfile";
-import { TAB_META, TAB_ORDER, isTabId } from "./data/navigation";
+import { TAB_META, isTabId, normalizeTabOrder } from "./data/navigation";
+import { TabOrderContext } from "./components/TabEyebrow";
 import {
   applyCustomFile,
   applyGameAction,
@@ -172,7 +173,13 @@ export default function App() {
     if (isTabId(profile.lastTab)) setActiveTab(profile.lastTab);
   }, [profileLoaded, profile.lastTab]);
 
-  // Atalhos globais: Ctrl+K abre a paleta, Ctrl+1…9 troca de aba
+  // Ordem das abas escolhida pelo usuário (Configurações → Interface)
+  const tabOrder = useMemo(() => normalizeTabOrder(profile.tabOrder), [profile.tabOrder]);
+  const changeTabOrder = useCallback((order: TabId[] | null) => {
+    setProfile((prev) => ({ ...prev, tabOrder: order }));
+  }, []);
+
+  // Atalhos globais: Ctrl+K abre a paleta, Ctrl+1…9 troca de aba (na ordem da barra lateral)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (showIntro || !(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -182,15 +189,15 @@ export default function App() {
         return;
       }
       const n = Number(e.key);
-      if (Number.isInteger(n) && n >= 1 && n <= TAB_ORDER.length) {
+      if (Number.isInteger(n) && n >= 1 && n <= Math.min(9, tabOrder.length)) {
         e.preventDefault();
         setPaletteOpen(false);
-        selectTab(TAB_ORDER[n - 1]);
+        selectTab(tabOrder[n - 1]);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showIntro, selectTab]);
+  }, [showIntro, selectTab, tabOrder]);
 
   const appendLocalLog = useCallback(
     (level: TaskLogEvent["level"], source: string, message: string) => {
@@ -622,14 +629,14 @@ export default function App() {
       updater: RefreshCw,
       settings: Settings,
     };
-    const nav: PaletteCommand[] = TAB_ORDER.map((tab, i) => ({
+    const nav: PaletteCommand[] = tabOrder.map((tab, i) => ({
       id: `tab-${tab}`,
       group: "Ir para",
       label: TAB_META[tab].label,
       hint: TAB_META[tab].hint,
       keywords: TAB_META[tab].keywords,
       icon: tabIcons[tab],
-      shortcut: `Ctrl+${i + 1}`,
+      shortcut: i < 9 ? `Ctrl+${i + 1}` : undefined,
       run: () => selectTab(tab),
     }));
     const actions: PaletteCommand[] = [
@@ -723,7 +730,7 @@ export default function App() {
       });
     }
     return [...nav, ...actions];
-  }, [selectTab, runRamOptimize, pushToast, scanHardwareNow, portablePaths, hardware?.isAdmin]);
+  }, [selectTab, tabOrder, runRamOptimize, pushToast, scanHardwareNow, portablePaths, hardware?.isAdmin]);
 
   const bootProgress =
     15 +
@@ -773,8 +780,10 @@ export default function App() {
         onRefreshBatteries={refreshBatteries}
       />
 
+      <TabOrderContext.Provider value={tabOrder}>
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <Sidebar
+          order={tabOrder}
           activeTab={activeTab}
           onSelectTab={selectTab}
           onOpenPalette={() => setPaletteOpen(true)}
@@ -909,9 +918,18 @@ export default function App() {
             />
           )}
 
-          {activeTab === "settings" && <SettingsTab onNotify={pushToast} />}
+          {activeTab === "settings" && (
+            <SettingsTab
+              onNotify={pushToast}
+              tabOrder={tabOrder}
+              onChangeTabOrder={changeTabOrder}
+              portablePaths={portablePaths}
+              appVersion={appVersion}
+            />
+          )}
         </main>
       </div>
+      </TabOrderContext.Provider>
 
       <ConsoleDrawer
         logs={logs}

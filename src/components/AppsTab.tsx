@@ -19,6 +19,7 @@ import { APP_CATEGORIES } from "../data/defaultProfile";
 import { openExternalUrl, pickFolder, previewGithubLatest } from "../lib/tauriBridge";
 import type { AppItem, HardwareInfo } from "../types";
 import { SpotlightCard } from "./SpotlightCard";
+import { TabEyebrow } from "./TabEyebrow";
 
 interface AppsTabProps {
   apps: AppItem[];
@@ -139,9 +140,7 @@ export function AppsTab({
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div className="space-y-1">
-          <div className="text-[10px] font-mono-code uppercase tracking-[0.18em] text-zinc-500">
-            02 // Software Catalog
-          </div>
+          <TabEyebrow tab="apps" />
           <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
             Aplicativos Sempre Atualizados
           </h1>

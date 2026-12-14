@@ -69,6 +69,7 @@ import type {
   StorageSubtreeResponse,
 } from "../types";
 import { SpotlightCard } from "./SpotlightCard";
+import { TabEyebrow } from "./TabEyebrow";
 
 interface StorageTabProps {
   onNotify: (kind: "success" | "error" | "info", text: string) => void;
@@ -741,9 +742,7 @@ export function StorageTab({ onNotify }: StorageTabProps) {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-4">
         <div className="space-y-1">
-          <div className="text-[10px] font-mono-code uppercase tracking-[0.18em] text-zinc-500">
-            02 // SpaceSniffer Disk Map
-          </div>
+          <TabEyebrow tab="storage" />
           <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
             Armazenamento & Limpeza Visual
           </h1>

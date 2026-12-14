@@ -1,13 +1,16 @@
 import {
   Check,
+  Copy,
+  Database,
   Download,
   FolderOpen,
+  LayoutList,
   Package,
   RefreshCw,
   Trash2,
   Upload,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   getFivemPluginStatus,
   importFivemPluginDialog,
@@ -16,15 +19,48 @@ import {
   subscribePluginDownloadProgress,
   uninstallFivemPlugin,
 } from "../lib/tauriBridge";
-import type { FivemPluginStatus, PluginDownloadProgress } from "../types";
+import type { FivemPluginStatus, PluginDownloadProgress, PortablePaths, TabId } from "../types";
 import { SpotlightCard } from "./SpotlightCard";
+import { TabOrderEditor } from "./TabOrderEditor";
+
+function SectionTitle({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: typeof Package;
+  title: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2 text-[11px] font-mono-code uppercase tracking-[0.16em] text-zinc-500">
+        <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+        {title}
+      </div>
+      {children}
+    </div>
+  );
+}
+import { TabEyebrow } from "./TabEyebrow";
 
 interface SettingsTabProps {
   onPluginChanged?: () => void;
   onNotify?: (kind: "success" | "error" | "info", text: string) => void;
+  tabOrder: TabId[];
+  onChangeTabOrder: (order: TabId[] | null) => void;
+  portablePaths: PortablePaths | null;
+  appVersion: string;
 }
 
-export function SettingsTab({ onPluginChanged, onNotify }: SettingsTabProps) {
+export function SettingsTab({
+  onPluginChanged,
+  onNotify,
+  tabOrder,
+  onChangeTabOrder,
+  portablePaths,
+  appVersion,
+}: SettingsTabProps) {
   const [pluginStatus, setPluginStatus] = useState<FivemPluginStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [busyPlugin, setBusyPlugin] = useState<"install" | "import" | "uninstall" | null>(null);
@@ -103,32 +139,34 @@ export function SettingsTab({ onPluginChanged, onNotify }: SettingsTabProps) {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div className="space-y-1">
-          <div className="text-[10px] font-mono-code uppercase tracking-[0.18em] text-zinc-500">
-            08 // Settings &amp; Plugins
-          </div>
+          <TabEyebrow tab="settings" />
           <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
-            Configurações &amp; Plugins
+            Configurações
           </h1>
           <p className="text-[13px] text-zinc-400">
-            Gerencie módulos opcionais pesados (como o pacote FiveM) mantendo o ForgePC ultra leve (~5 MB).
+            Organize a barra lateral, gerencie módulos opcionais e veja onde o ForgePC guarda seus dados.
           </p>
         </div>
-
-        <button
-          onClick={refreshStatus}
-          disabled={loadingStatus || busyPlugin !== null}
-          className="btn-mono-secondary flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loadingStatus ? "animate-spin" : ""}`} />
-          Atualizar Status
-        </button>
       </div>
 
+      {/* Section: Interface */}
+      <section className="space-y-3">
+        <SectionTitle icon={LayoutList} title="Interface · Ordem das abas" />
+        <TabOrderEditor order={tabOrder} onChange={onChangeTabOrder} />
+      </section>
+
       {/* Section: Optional Plugins */}
-      <div className="space-y-3">
-        <div className="text-[11px] font-mono-code uppercase tracking-[0.16em] text-zinc-500">
-          Módulos &amp; Plugins Opcionais
-        </div>
+      <section className="space-y-3">
+        <SectionTitle icon={Package} title="Módulos & Plugins opcionais">
+          <button
+            onClick={refreshStatus}
+            disabled={loadingStatus || busyPlugin !== null}
+            className="btn-mono-secondary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingStatus ? "animate-spin" : ""}`} />
+            Atualizar status
+          </button>
+        </SectionTitle>
 
         <SpotlightCard
           active={Boolean(pluginStatus?.installed)}
@@ -277,7 +315,60 @@ export function SettingsTab({ onPluginChanged, onNotify }: SettingsTabProps) {
             </span>
           </div>
         </SpotlightCard>
-      </div>
+      </section>
+
+      {/* Section: Data & About */}
+      <section className="space-y-3">
+        <SectionTitle icon={Database} title={`Dados do ForgePC · ${appVersion}`} />
+        {portablePaths ? (
+          <div className="rounded-xl border border-white/[0.08] bg-[#0A0A0C] divide-y divide-white/[0.05]">
+            <div className="px-4 py-2.5 text-xs text-zinc-400">
+              {portablePaths.isPortableNextToExe
+                ? "Modo portátil: perfil, downloads e backups ficam ao lado do .exe (leve num pendrive e formate sem perder nada)."
+                : "Os dados ficam na pasta de dados do usuário do Windows."}
+            </div>
+            {[
+              { label: "Perfil", path: portablePaths.profilePath, folder: portablePaths.dataDir },
+              { label: "Pasta de dados", path: portablePaths.dataDir, folder: portablePaths.dataDir },
+              { label: "Downloads", path: portablePaths.downloadsDir, folder: portablePaths.downloadsDir },
+              { label: "Backups", path: portablePaths.backupsDir, folder: portablePaths.backupsDir },
+            ].map((row) => (
+              <div key={row.label} className="flex items-center gap-3 px-4 py-2.5">
+                <span className="w-28 shrink-0 text-[12px] text-zinc-300">{row.label}</span>
+                <span
+                  className="flex-1 min-w-0 truncate text-[11.5px] font-mono-code text-zinc-500"
+                  title={row.path}
+                >
+                  {row.path}
+                </span>
+                <button
+                  onClick={() => {
+                    navigator.clipboard
+                      .writeText(row.path)
+                      .then(() => onNotify?.("info", `Caminho copiado: ${row.label}`))
+                      .catch(() => onNotify?.("error", "Não foi possível copiar."));
+                  }}
+                  title="Copiar caminho"
+                  aria-label={`Copiar caminho de ${row.label}`}
+                  className="p-1.5 rounded-md text-zinc-500 hover:text-white hover:bg-white/[0.08] cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => openFolder(row.folder, true)}
+                  title="Abrir pasta"
+                  aria-label={`Abrir pasta de ${row.label}`}
+                  className="p-1.5 rounded-md text-zinc-500 hover:text-white hover:bg-white/[0.08] cursor-pointer"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-xs text-zinc-500">Carregando caminhos…</div>
+        )}
+      </section>
     </div>
   );
 }

@@ -45,6 +45,7 @@ import type {
   WingetUpgradeItem,
 } from "../types";
 import { SpotlightCard } from "./SpotlightCard";
+import { TabEyebrow } from "./TabEyebrow";
 
 interface UpdaterTabProps {
   appVersion: string;
@@ -443,6 +444,73 @@ export function UpdaterTab({
 
   return (
     <div className="space-y-6 pb-10 animate-view-enter">
+      {/* Main Header + Mode Switcher */}
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
+        <div className="space-y-1">
+          <TabEyebrow tab="updater" />
+          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
+            Atualizador de Drivers, BIOS & Apps
+          </h1>
+          <p className="text-[13px] text-zinc-400">
+            Verifique atualizações de BIOS/UEFI, drivers de GPU, Windows Update (Chipset/Áudio/Rede) e pacotes instalados.
+          </p>
+        </div>
+
+        {/* Sub-tab Switcher */}
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0B0B0D] border border-white/[0.09]">
+          <button
+            onClick={() => setSubTab("drivers")}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              subTab === "drivers"
+                ? "bg-white text-black font-semibold"
+                : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            {scanningDrivers ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Cpu className="w-3.5 h-3.5" />
+            )}
+            Drivers & BIOS
+            {scanningDrivers && <span className="sr-only">(verificando)</span>}
+            {!scanningDrivers && driverPendingCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono-code leading-none ${
+                  subTab === "drivers"
+                    ? "bg-black/15 text-black font-bold"
+                    : "bg-amber-400/20 text-amber-300"
+                }`}
+              >
+                {driverPendingCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setSubTab("apps")}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              subTab === "apps"
+                ? "bg-white text-black font-semibold"
+                : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            <Package className="w-3.5 h-3.5" />
+            Aplicativos (Winget)
+            {upgrades.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono-code leading-none ${
+                  subTab === "apps"
+                    ? "bg-black/15 text-black font-bold"
+                    : "bg-white/15 text-white"
+                }`}
+              >
+                {upgrades.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
       {/* ForgePC Self-Update Compact Card */}
       <SpotlightCard className="rounded-xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -512,75 +580,6 @@ export function UpdaterTab({
           </div>
         )}
       </SpotlightCard>
-
-      {/* Main Header + Mode Switcher */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
-        <div className="space-y-1">
-          <div className="text-[10px] font-mono-code uppercase tracking-[0.18em] text-zinc-500">
-            07 // Drivers, BIOS & Packages
-          </div>
-          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
-            Atualizador de Drivers, BIOS & Apps
-          </h1>
-          <p className="text-[13px] text-zinc-400">
-            Verifique atualizações de BIOS/UEFI, drivers de GPU, Windows Update (Chipset/Áudio/Rede) e pacotes instalados.
-          </p>
-        </div>
-
-        {/* Sub-tab Switcher */}
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0B0B0D] border border-white/[0.09]">
-          <button
-            onClick={() => setSubTab("drivers")}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-              subTab === "drivers"
-                ? "bg-white text-black font-semibold"
-                : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            {scanningDrivers ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <Cpu className="w-3.5 h-3.5" />
-            )}
-            Drivers & BIOS
-            {scanningDrivers && <span className="sr-only">(verificando)</span>}
-            {!scanningDrivers && driverPendingCount > 0 && (
-              <span
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono-code leading-none ${
-                  subTab === "drivers"
-                    ? "bg-black/15 text-black font-bold"
-                    : "bg-amber-400/20 text-amber-300"
-                }`}
-              >
-                {driverPendingCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setSubTab("apps")}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-              subTab === "apps"
-                ? "bg-white text-black font-semibold"
-                : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            <Package className="w-3.5 h-3.5" />
-            Aplicativos (Winget)
-            {upgrades.length > 0 && (
-              <span
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono-code leading-none ${
-                  subTab === "apps"
-                    ? "bg-black/15 text-black font-bold"
-                    : "bg-white/15 text-white"
-                }`}
-              >
-                {upgrades.length}
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
 
       {/* ============================================================ */}
       {/* SUB-TAB 1: DRIVERS & BIOS                                    */}
