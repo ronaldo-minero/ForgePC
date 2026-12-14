@@ -4,9 +4,10 @@ use std::ffi::{c_char, c_void, CString};
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Instant};
-use tauri::AppHandle;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
 
 // ---- Win32 Kernel32 / Advapi32 / Ntdll FFI ----
 
@@ -543,6 +544,37 @@ pub fn get_live_perf_snapshot() -> LivePerfSnapshot {
         gpu_core_mhz,
         gpu_mem_mhz,
     }
+}
+
+// ---- Streaming em tempo real ----
+// Cada start_perf_stream incrementa a geração e devolve o número; a thread anterior percebe que
+// a geração mudou e termina sozinha. Assim nunca existem duas streams, mesmo com o StrictMode do
+// React montando o componente duas vezes.
+static PERF_STREAM_GEN: AtomicU64 = AtomicU64::new(0);
+
+pub fn start_perf_stream(app: AppHandle, interval_ms: u64) -> u64 {
+    let gen = PERF_STREAM_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let interval = Duration::from_millis(interval_ms.clamp(250, 5000));
+    std::thread::spawn(move || {
+        while PERF_STREAM_GEN.load(Ordering::SeqCst) == gen {
+            let started = Instant::now();
+            let snap = get_live_perf_snapshot();
+            if PERF_STREAM_GEN.load(Ordering::SeqCst) != gen || app.emit("perf-snapshot", &snap).is_err() {
+                break;
+            }
+            let elapsed = started.elapsed();
+            if elapsed < interval {
+                std::thread::sleep(interval - elapsed);
+            }
+        }
+    });
+    gen
+}
+
+/// Para a stream só se ela ainda for a geração informada (um stop atrasado não derruba uma
+/// stream nova).
+pub fn stop_perf_stream(gen: u64) {
+    let _ = PERF_STREAM_GEN.compare_exchange(gen, gen + 1, Ordering::SeqCst, Ordering::SeqCst);
 }
 
 // ---- Real Windows RAM Cleaner (Memory Cleaner / ISLC native NT syscalls) ----

@@ -74,6 +74,7 @@ Todos registrados em `src-tauri/src/lib.rs`:
 
 ### Otimização & Performance — `perf_monitor.rs` / `startup_manager.rs` / `dns_bench.rs` / `system_ops.rs`
 - `get_live_perf_snapshot`, `optimize_ram_now`
+- `start_perf_stream(intervalMs)` → devolve a geração; uma thread lê os sensores e emite o evento `perf-snapshot` a cada `intervalMs` (padrão 1000 ms). `stop_perf_stream(generation)` só para se ainda for a mesma geração (um stop atrasado não derruba a stream nova). No front, use `subscribePerfStream(cb)` do `tauriBridge.ts`.
 - `list_startup_items`, `toggle_startup_item`
 - `get_active_dns`, `run_dns_benchmark`, `apply_dns_servers`, `reset_dns_dhcp`
 - `create_restore_point`, `run_tweak`

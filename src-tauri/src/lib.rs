@@ -384,6 +384,16 @@ fn get_live_perf_snapshot() -> LivePerfSnapshot {
 }
 
 #[tauri::command]
+fn start_perf_stream(app: AppHandle, interval_ms: Option<u64>) -> u64 {
+    perf_monitor::start_perf_stream(app, interval_ms.unwrap_or(1000))
+}
+
+#[tauri::command]
+fn stop_perf_stream(generation: u64) {
+    perf_monitor::stop_perf_stream(generation)
+}
+
+#[tauri::command]
 async fn optimize_ram_now(app: AppHandle, clean_temp: bool) -> RamCleanResult {
     tokio::task::spawn_blocking(move || perf_monitor::optimize_ram_now(&app, clean_temp))
         .await
@@ -886,6 +896,8 @@ pub fn run() {
             switch_primary_resolution,
             open_nvidia_control_panel,
             get_live_perf_snapshot,
+            start_perf_stream,
+            stop_perf_stream,
             optimize_ram_now,
             list_startup_items,
             toggle_startup_item,

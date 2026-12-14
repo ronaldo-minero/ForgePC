@@ -24,6 +24,7 @@ import {
   applyDnsServers,
   getActiveDns,
   getLivePerfSnapshot,
+  subscribePerfStream,
   listStartupItems,
   optimizeRamNow,
   relaunchAsAdmin,
@@ -54,6 +55,9 @@ interface TweaksTabProps {
 }
 
 type SubTabId = "tweaks" | "startup" | "dns";
+
+/** Intervalo do monitor em tempo real (ms). */
+const PERF_STREAM_MS = 1000;
 
 const CATEGORIES = [
   "Todos",
@@ -113,24 +117,38 @@ export function TweaksTab({
     }
   }, []);
 
-  // Ultra-lightweight polling: ONLY active while this tab is mounted, visible, and not paused
+  // Tempo real: o backend envia uma leitura por segundo. Só roda com esta aba aberta, a janela
+  // visível e o monitor não pausado (para ao minimizar e volta sozinho).
   useEffect(() => {
     if (paused) return;
-    pollPerf();
-    const warmTimer = setTimeout(pollPerf, 450);
-    const interval = setInterval(pollPerf, 2000);
+    let stop: (() => void) | null = null;
+    let cancelled = false;
 
-    const handleVis = () => {
-      if (document.visibilityState === "visible") pollPerf();
+    const start = () => {
+      if (stop || document.visibilityState !== "visible") return;
+      const pending = subscribePerfStream(setPerf, PERF_STREAM_MS);
+      stop = () => {
+        void pending.then((fn) => fn());
+      };
+      pending.catch(() => {
+        stop = null;
+      });
+      if (cancelled) halt();
     };
-    document.addEventListener("visibilitychange", handleVis);
+    const halt = () => {
+      stop?.();
+      stop = null;
+    };
+    const handleVis = () => (document.visibilityState === "visible" ? start() : halt());
 
+    start();
+    document.addEventListener("visibilitychange", handleVis);
     return () => {
-      clearTimeout(warmTimer);
-      clearInterval(interval);
+      cancelled = true;
+      halt();
       document.removeEventListener("visibilitychange", handleVis);
     };
-  }, [paused, pollPerf]);
+  }, [paused]);
 
   const loadStartup = useCallback(async () => {
     setLoadingStartup(true);
@@ -302,11 +320,11 @@ export function TweaksTab({
                       paused ? "bg-zinc-500" : "bg-white animate-pulse"
                     }`}
                   />
-                  {paused ? "PAUSADO" : "ATIVO · 2s"}
+                  {paused ? "PAUSADO" : "AO VIVO"}
                 </span>
               </div>
               <p className="text-[11.5px] text-zinc-500">
-                Leitura direta via API nativa do Windows/NVAPI (0 processos externos, desliga ao sair desta aba).
+                Atualiza em tempo real (1 leitura por segundo) direto da API do Windows/NVAPI, sem processos externos. Desliga ao sair desta aba ou minimizar.
               </p>
             </div>
           </div>
@@ -343,7 +361,7 @@ export function TweaksTab({
             </div>
             <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
               <div
-                className="h-full rounded-full bg-white transition-all duration-500"
+                className="h-full rounded-full bg-white transition-[width] duration-700 ease-out"
                 style={{ width: `${ramPct}%` }}
               />
             </div>
@@ -378,7 +396,7 @@ export function TweaksTab({
             </div>
             <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
               <div
-                className="h-full rounded-full bg-white/90 transition-all duration-500"
+                className="h-full rounded-full bg-white/90 transition-[width] duration-700 ease-out"
                 style={{ width: `${cpuPct}%` }}
               />
             </div>
@@ -419,7 +437,7 @@ export function TweaksTab({
             </div>
             <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
               <div
-                className="h-full rounded-full bg-white/90 transition-all duration-500"
+                className="h-full rounded-full bg-white/90 transition-[width] duration-700 ease-out"
                 style={{ width: `${gpuPct ?? 0}%` }}
               />
             </div>

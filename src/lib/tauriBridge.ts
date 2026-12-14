@@ -542,6 +542,40 @@ export async function getLivePerfSnapshot(): Promise<LivePerfSnapshot> {
   return invoke<LivePerfSnapshot>("get_live_perf_snapshot");
 }
 
+/**
+ * Monitor em tempo real: o backend lê os sensores numa thread própria e envia "perf-snapshot"
+ * a cada intervalMs. Devolve a função que para a stream (chame ao sair da tela).
+ */
+export async function subscribePerfStream(
+  cb: (snap: LivePerfSnapshot) => void,
+  intervalMs = 1000
+): Promise<() => void> {
+  if (!isTauriEnv()) {
+    const base = await getLivePerfSnapshot();
+    const wobble = (v: number, amp: number, min = 0, max = 100) =>
+      Math.min(max, Math.max(min, v + (Math.random() - 0.5) * amp));
+    let cur = base;
+    const tick = () => {
+      cur = {
+        ...cur,
+        cpuPercent: wobble(cur.cpuPercent, 12),
+        ramPercent: wobble(cur.ramPercent, 1.5),
+        gpuPercent: cur.gpuPercent != null ? Math.round(wobble(cur.gpuPercent, 14)) : cur.gpuPercent,
+      };
+      cb(cur);
+    };
+    tick();
+    const id = window.setInterval(tick, intervalMs);
+    return () => window.clearInterval(id);
+  }
+  const unlisten = await listen<LivePerfSnapshot>("perf-snapshot", (ev) => cb(ev.payload));
+  const generation = await invoke<number>("start_perf_stream", { intervalMs });
+  return () => {
+    unlisten();
+    void invoke("stop_perf_stream", { generation });
+  };
+}
+
 export async function optimizeRamNow(cleanTemp = false): Promise<RamCleanResult> {
   if (!isTauriEnv()) {
     return {
