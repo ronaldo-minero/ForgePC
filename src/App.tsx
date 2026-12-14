@@ -253,12 +253,28 @@ export default function App() {
     }
   }, [appendLocalLog]);
 
+  // One battery scan at a time; a request that arrives mid-scan (plug event, click, timer)
+  // queues exactly one fresh scan after it, so a device that just appeared is never missed.
+  const batteryScanRef = useRef<{ running: boolean; again: boolean }>({ running: false, again: false });
   const refreshBatteries = useCallback(async () => {
+    const state = batteryScanRef.current;
+    if (state.running) {
+      state.again = true;
+      return;
+    }
+    state.running = true;
     try {
-      const info = await getPeripheralBatteries();
-      setBatteries(info);
-    } catch {
-      // Ignore if no wireless peripheral battery endpoint is available
+      do {
+        state.again = false;
+        try {
+          const info = await getPeripheralBatteries();
+          setBatteries(info);
+        } catch {
+          // Ignore if no wireless peripheral battery endpoint is available
+        }
+      } while (state.again);
+    } finally {
+      state.running = false;
     }
   }, []);
 

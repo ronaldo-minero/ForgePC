@@ -55,6 +55,39 @@ const DEVPKEY_NAME: DevPropKey = DevPropKey {
     pid: 10,
 };
 
+// DEVPKEY_Device_ContainerId = {8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C}, 2
+const DEVPKEY_CONTAINER_ID: DevPropKey = DevPropKey {
+    fmtid: Guid {
+        data1: 0x8C7ED206,
+        data2: 0x3F8A,
+        data3: 0x4827,
+        data4: [0xB3, 0xAB, 0xAE, 0x9E, 0x1F, 0xAE, 0xFC, 0x6C],
+    },
+    pid: 2,
+};
+
+// DEVPKEY_Device_Class = {A45C254E-DF1C-4EFD-8020-67D146A850E0}, 9
+const DEVPKEY_DEVICE_CLASS: DevPropKey = DevPropKey {
+    fmtid: Guid {
+        data1: 0xA45C254E,
+        data2: 0xDF1C,
+        data3: 0x4EFD,
+        data4: [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0],
+    },
+    pid: 9,
+};
+
+// DEVPKEY_Device_CompatibleIds = {A45C254E-DF1C-4EFD-8020-67D146A850E0}, 4
+const DEVPKEY_DEVICE_COMPATIBLE_IDS: DevPropKey = DevPropKey {
+    fmtid: Guid {
+        data1: 0xA45C254E,
+        data2: 0xDF1C,
+        data3: 0x4EFD,
+        data4: [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0],
+    },
+    pid: 4,
+};
+
 #[repr(C)]
 struct SpDeviceInterfaceData {
     cb_size: u32,
@@ -582,18 +615,113 @@ fn probe_rapoo_battery(endpoints: &[HidEndpoint]) -> Option<MouseBatteryInfo> {
     found
 }
 
-/// 2. Logitech HID++ 2.0 (VID_046D) — Lightspeed / Unifying / Bolt
-fn probe_logitech_battery(endpoints: &[HidEndpoint]) -> Option<MouseBatteryInfo> {
-    let ep = endpoints.iter().find(|e| {
-        e.vid == 0x046D
-            && e.usage_page == 0xFF00
-            && (e.in_len == 7 || e.in_len == 20)
-            && (e.out_len == 7 || e.out_len == 20)
-    })?;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PeriphKind {
+    Mouse,
+    Headset,
+    Controller,
+    Keyboard,
+}
 
+/// Matches `needle` in `hay`; needles of 4 chars or fewer must be whole words
+/// (so "kz" / "fone" / "keys" don't match inside unrelated names).
+fn name_has(hay: &str, needle: &str) -> bool {
+    if needle.chars().count() > 4 {
+        return hay.contains(needle);
+    }
+    let bytes = hay.as_bytes();
+    let mut start = 0;
+    while let Some(pos) = hay[start..].find(needle) {
+        let abs = start + pos;
+        let end = abs + needle.len();
+        let before_ok = abs == 0 || !bytes[abs - 1].is_ascii_alphanumeric();
+        // Prefix tokens like "wh-" / "wf-" (Sony model codes) only need a word start
+        let after_ok = needle.ends_with('-')
+            || end >= bytes.len()
+            || !bytes[end].is_ascii_alphanumeric();
+        if before_ok && after_ok {
+            return true;
+        }
+        start = abs + needle.len().max(1);
+        if start >= hay.len() {
+            break;
+        }
+    }
+    false
+}
+
+/// Brand-agnostic kind from a device/product name. Only product-type words, never brand
+/// names alone (Redragon, Razer, HyperX, Logitech... sell mice AND headsets).
+fn classify_by_name(name: &str) -> Option<PeriphKind> {
+    let low = name.to_lowercase();
+    const CONTROLLER: &[&str] = &[
+        "xbox", "dualsense", "dualshock", "wireless controller", "game controller", "gamepad",
+        "pro controller", "joy-con", "joystick", "8bitdo", "gamesir", "flydigi", "gulikit",
+        "controle", "controller",
+    ];
+    const MOUSE: &[&str] = &[
+        "mouse", "superlight", "viper", "deathadder", "basilisk", "orochi", "naga", "mx master",
+        "mx anywhere", "mx ergo", "trackball", "g305", "g304", "g309", "g502", "g703", "g903",
+        "pulsefire", "aerox", "rival", "harpoon", "dark core", "lamzu", "pulsar", "darmoshark",
+        "attack shark", "vt1", "vt3", "vt9", "vt960",
+    ];
+    const KEYBOARD: &[&str] = &["keyboard", "teclado", "keys"];
+    const HEADSET: &[&str] = &[
+        "headset", "headphone", "earbud", "earphone", "fone", "buds", "airpods", "cloud",
+        "kraken", "blackshark", "barracuda", "nari", "arctis", "virtuoso", "hs55", "hs65",
+        "hs70", "hs80", "void", "g733", "g533", "g535", "g935", "g435", "astro", "soundcore",
+        "wh-", "wf-",
+    ];
+    if CONTROLLER.iter().any(|h| name_has(&low, h)) {
+        return Some(PeriphKind::Controller);
+    }
+    if MOUSE.iter().any(|h| name_has(&low, h)) {
+        return Some(PeriphKind::Mouse);
+    }
+    if KEYBOARD.iter().any(|h| name_has(&low, h)) {
+        return Some(PeriphKind::Keyboard);
+    }
+    if HEADSET.iter().any(|h| name_has(&low, h)) {
+        return Some(PeriphKind::Headset);
+    }
+    None
+}
+
+#[derive(Default)]
+struct Slots {
+    mouse: Option<MouseBatteryInfo>,
+    headset: Option<MouseBatteryInfo>,
+    controller: Option<MouseBatteryInfo>,
+}
+
+impl Slots {
+    /// Puts a reading in the slot of its real kind: what the device says about itself
+    /// (`known`) wins, then its name, then the probe's guess (`fallback`). Keyboards are dropped.
+    fn place(&mut self, info: MouseBatteryInfo, known: Option<PeriphKind>, fallback: PeriphKind) {
+        let kind = known
+            .or_else(|| classify_by_name(&info.device_name))
+            .unwrap_or(fallback);
+        let slot = match kind {
+            PeriphKind::Mouse => &mut self.mouse,
+            PeriphKind::Headset => &mut self.headset,
+            PeriphKind::Controller => &mut self.controller,
+            PeriphKind::Keyboard => return,
+        };
+        // A live reading replaces an "off" one; otherwise the first (highest-priority) probe wins.
+        let replace = match slot {
+            None => true,
+            Some(prev) => !prev.connected && info.connected,
+        };
+        if replace {
+            *slot = Some(info);
+        }
+    }
+}
+
+fn open_hid_rw(path_w: &[u16]) -> Option<isize> {
     let h = unsafe {
         CreateFileW(
-            ep.path_w.as_ptr(),
+            path_w.as_ptr(),
             GENERIC_READ | GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             std::ptr::null(),
@@ -603,78 +731,267 @@ fn probe_logitech_battery(endpoints: &[HidEndpoint]) -> Option<MouseBatteryInfo>
         )
     };
     if h == INVALID_HANDLE_VALUE || h == 0 {
+        None
+    } else {
+        Some(h)
+    }
+}
+
+/// One HID++ 2.0 call. Reads until the matching reply (skipping notifications and replies
+/// for other devices on the same receiver) or an error for this request, up to `timeout_ms`.
+fn hidpp_call(
+    h: isize,
+    long: bool,
+    in_len: usize,
+    dev_idx: u8,
+    feat_idx: u8,
+    func: u8,
+    params: &[u8],
+    timeout_ms: u64,
+) -> Option<Vec<u8>> {
+    let (rid, len) = if long { (0x11u8, 20usize) } else { (0x10u8, 7usize) };
+    let mut req = vec![0u8; len];
+    req[0] = rid;
+    req[1] = dev_idx;
+    req[2] = feat_idx;
+    req[3] = (func << 4) | 0x0A;
+    for (i, b) in params.iter().enumerate() {
+        if 4 + i < len {
+            req[4 + i] = *b;
+        }
+    }
+    if !write_hid_packet(h, &req) {
         return None;
     }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
+    loop {
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            return None;
+        }
+        let rem = (deadline - now).as_millis().max(1) as u32;
+        let pkt = read_hid_packet_timeout(h, in_len, rem)?;
+        if pkt.len() < 5 || (pkt[0] != 0x10 && pkt[0] != 0x11) || pkt[1] != dev_idx {
+            continue;
+        }
+        // HID++ 2.0 error: [rid, dev, 0xFF, feat_idx, func|sw, code]
+        if pkt[2] == 0xFF && pkt[3] == feat_idx && pkt[4] == req[3] {
+            return None;
+        }
+        // HID++ 1.0 error from the receiver (device off / not paired): [0x10, dev, 0x8F, ...]
+        if pkt[2] == 0x8F && pkt[3] == feat_idx {
+            return None;
+        }
+        if pkt[2] == feat_idx && pkt[3] == req[3] {
+            return Some(pkt);
+        }
+    }
+}
 
-    let report_id: u8 = if ep.out_len == 20 { 0x11 } else { 0x10 };
-    let pkt_len = ep.out_len as usize;
-    let mut found: Option<MouseBatteryInfo> = None;
+fn hidpp_feature(h: isize, long: bool, in_len: usize, dev_idx: u8, feature: u16) -> Option<u8> {
+    let r = hidpp_call(
+        h,
+        long,
+        in_len,
+        dev_idx,
+        0x00,
+        0,
+        &[(feature >> 8) as u8, feature as u8],
+        350,
+    )?;
+    if r[4] == 0 {
+        None
+    } else {
+        Some(r[4])
+    }
+}
 
-    // Try standard receiver slot 0x01, slot 0x02, and direct USB 0xFF
-    'dev_loop: for &dev_idx in &[0x01u8, 0x02u8, 0xFFu8] {
-        // Feature 0x1004 (Unified Battery) then 0x1000 (Battery Status)
-        for &(feat_hi, feat_lo, is_unified) in &[(0x10u8, 0x04u8, true), (0x10u8, 0x00u8, false)] {
-            let mut req = vec![0u8; pkt_len];
-            req[0] = report_id;
-            req[1] = dev_idx;
-            req[2] = 0x00; // IRoot feature index
-            req[3] = 0x0A; // getFeature(0) | sw_id(0x0A)
-            req[4] = feat_hi;
-            req[5] = feat_lo;
+struct LogiReading {
+    percent: u8,
+    charging: bool,
+    /// HID++ feature 0x0005 device type (0 keyboard, 2 numpad, 3 mouse, 4 touchpad, 5 trackball...)
+    device_type: Option<u8>,
+    name: String,
+}
 
-            if !write_hid_packet(h, &req) {
-                continue;
-            }
-            let Some(resp) = read_hid_packet_timeout(h, ep.in_len as usize, 350) else {
-                continue;
+fn probe_logi_device(h: isize, long: bool, in_len: usize, dev_idx: u8) -> Option<LogiReading> {
+    let mut batt: Option<(u8, bool)> = None;
+    // 0x1004 Unified Battery (get_status = fn 1) then 0x1000 Battery Status (fn 0)
+    for &(feature, unified) in &[(0x1004u16, true), (0x1000u16, false)] {
+        let Some(fi) = hidpp_feature(h, long, in_len, dev_idx, feature) else {
+            continue;
+        };
+        let Some(r) = hidpp_call(h, long, in_len, dev_idx, fi, if unified { 1 } else { 0 }, &[], 450)
+        else {
+            continue;
+        };
+        if r.len() < 7 {
+            continue;
+        }
+        let mut pct = r[4];
+        if unified && pct == 0 {
+            // Devices without a % report only a level bitmask: 8=full 4=good 2=low 1=critical
+            pct = match r[5] {
+                l if l & 0x08 != 0 => 90,
+                l if l & 0x04 != 0 => 60,
+                l if l & 0x02 != 0 => 20,
+                l if l & 0x01 != 0 => 5,
+                _ => 0,
             };
-            if resp.len() < 5 || resp[1] != dev_idx || resp[2] == 0x8F || resp[4] == 0 {
-                continue;
-            }
-            let feat_idx = resp[4];
-
-            // Query battery status: function 1 for 0x1004 (get_status), function 0 for 0x1000
-            let mut q = vec![0u8; pkt_len];
-            q[0] = report_id;
-            q[1] = dev_idx;
-            q[2] = feat_idx;
-            q[3] = if is_unified { 0x1A } else { 0x0A };
-
-            if !write_hid_packet(h, &q) {
-                continue;
-            }
-            let Some(b_resp) = read_hid_packet_timeout(h, ep.in_len as usize, 400) else {
-                continue;
+        }
+        if (1..=100).contains(&pct) {
+            let charging = if unified {
+                matches!(r[6], 1 | 2 | 3)
+            } else {
+                matches!(r[6], 1 | 2 | 3 | 4)
             };
-            if b_resp.len() >= 7 && b_resp[1] == dev_idx && b_resp[2] == feat_idx {
-                let pct = b_resp[4];
-                if pct >= 1 && pct <= 100 {
-                    let charging = if is_unified {
-                        // Unified Battery charging status in b_resp[6]: 1=recharging, 2=almost full, 3=full
-                        matches!(b_resp[6], 1 | 2 | 3)
-                    } else {
-                        matches!(b_resp[6], 1 | 2 | 3)
-                    };
-                    found = Some(MouseBatteryInfo {
-                        device_name: if !ep.product_name.is_empty() {
-                            ep.product_name.clone()
-                        } else {
-                            "Logitech Mouse".into()
-                        },
-                        brand: "Logitech".into(),
-                        percent: pct,
-                        charging,
-                        connected: true,
-                        connection: if dev_idx == 0xFF { "Cabo USB".into() } else { "2.4GHz".into() },
-                    });
-                    break 'dev_loop;
+            batt = Some((pct, charging));
+            break;
+        }
+    }
+    let (percent, charging) = batt?;
+
+    let mut device_type = None;
+    let mut name = String::new();
+    if let Some(fi) = hidpp_feature(h, long, in_len, dev_idx, 0x0005) {
+        if let Some(r) = hidpp_call(h, long, in_len, dev_idx, fi, 2, &[], 350) {
+            device_type = Some(r[4]);
+        }
+        if let Some(r) = hidpp_call(h, long, in_len, dev_idx, fi, 0, &[], 350) {
+            let count = (r[4] as usize).min(48);
+            let mut bytes: Vec<u8> = Vec::new();
+            while bytes.len() < count {
+                let Some(c) =
+                    hidpp_call(h, long, in_len, dev_idx, fi, 1, &[bytes.len() as u8], 350)
+                else {
+                    break;
+                };
+                let chunk: Vec<u8> = c[4..].iter().copied().take_while(|&b| b != 0).collect();
+                if chunk.is_empty() {
+                    break;
                 }
+                bytes.extend(chunk);
             }
+            bytes.truncate(count);
+            name = String::from_utf8_lossy(&bytes).trim().to_string();
         }
     }
 
-    unsafe { close_win_handle(h) };
-    found
+    Some(LogiReading {
+        percent,
+        charging,
+        device_type,
+        name,
+    })
+}
+
+/// 2. Logitech HID++ 2.0 (VID_046D) — Lightspeed / Unifying / Bolt receivers, cable, Bluetooth
+/// and wireless headset dongles. Each device is asked what it is (feature 0x0005) so a mouse is
+/// never shown as a headset (and vice versa), whatever the receiver or product string says.
+fn probe_logitech_devices(endpoints: &[HidEndpoint]) -> Vec<(MouseBatteryInfo, Option<PeriphKind>, PeriphKind)> {
+    let mut out = Vec::new();
+    let mut seen_pids: Vec<u16> = Vec::new();
+
+    let candidates: Vec<&HidEndpoint> = endpoints
+        .iter()
+        .filter(|e| {
+            e.vid == 0x046D
+                && (e.usage_page == 0xFF00 || e.usage_page == 0xFF43)
+                && (e.in_len == 7 || e.in_len == 20)
+                && (e.out_len == 7 || e.out_len == 20)
+        })
+        .collect();
+
+    for ep0 in &candidates {
+        if seen_pids.contains(&ep0.pid) {
+            continue;
+        }
+        seen_pids.push(ep0.pid);
+        // Prefer the long (20-byte) collection: HID++ 2.0 replies always come back as long
+        // reports, which Windows only delivers to the long collection's handle.
+        let ep = candidates
+            .iter()
+            .find(|e| e.pid == ep0.pid && e.in_len == 20 && e.out_len == 20)
+            .copied()
+            .unwrap_or(*ep0);
+        let long = ep.out_len == 20;
+
+        let Some(h) = open_hid_rw(&ep.path_w) else {
+            continue;
+        };
+
+        let product_low = ep.product_name.to_lowercase();
+        let is_receiver = product_low.contains("receiver") || (0xC500..=0xC5FF).contains(&ep.pid);
+        let path_low = String::from_utf16_lossy(&ep.path_w).to_lowercase();
+        let is_bt = path_low.contains("00001124") || path_low.contains("vid&0002");
+        let indices: &[u8] = if is_receiver {
+            &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06]
+        } else {
+            &[0xFF, 0x01]
+        };
+        let headset_pid = matches!(
+            ep.pid,
+            0x0AB5 | 0x0ABA | 0x0AC4 | 0x0A87 | 0x0A66 | 0x0ADF | 0x0AF0 | 0x0B1F | 0x0B20 | 0x0AAB | 0x0AAD
+        );
+
+        for &dev_idx in indices {
+            let Some(r) = probe_logi_device(h, long, ep.in_len as usize, dev_idx) else {
+                continue;
+            };
+            let known = match r.device_type {
+                Some(3 | 4 | 5) => Some(PeriphKind::Mouse),
+                Some(0 | 2) => Some(PeriphKind::Keyboard),
+                _ => None,
+            }
+            .or_else(|| classify_by_name(&r.name))
+            .or_else(|| if is_receiver { None } else { classify_by_name(&ep.product_name) })
+            .or_else(|| {
+                if headset_pid || ep.usage_page == 0xFF43 {
+                    Some(PeriphKind::Headset)
+                } else {
+                    None
+                }
+            });
+            let kind = known.unwrap_or(PeriphKind::Mouse);
+            let device_name = if !r.name.is_empty() {
+                if r.name.to_lowercase().contains("logi") { r.name.clone() } else { format!("Logitech {}", r.name) }
+            } else if !ep.product_name.is_empty() && !is_receiver {
+                ep.product_name.clone()
+            } else if kind == PeriphKind::Headset {
+                "Logitech Wireless Headset".into()
+            } else {
+                "Logitech Mouse".into()
+            };
+            let connection = if dev_idx != 0xFF {
+                "2.4GHz"
+            } else if is_bt {
+                "Bluetooth"
+            } else if kind == PeriphKind::Headset {
+                "2.4GHz"
+            } else {
+                "Cabo USB"
+            };
+            out.push((
+                MouseBatteryInfo {
+                    device_name,
+                    brand: "Logitech".into(),
+                    percent: r.percent,
+                    charging: r.charging,
+                    connected: true,
+                    connection: connection.into(),
+                },
+                Some(kind),
+                kind,
+            ));
+            if dev_idx == 0xFF {
+                // Direct connection: one device per handle
+                break;
+            }
+        }
+
+        unsafe { close_win_handle(h) };
+    }
+    out
 }
 
 /// 3. Attack Shark / Compx / VGN / Ajazz / Darmoshark (2.4GHz HID vendor reports)
@@ -888,105 +1205,6 @@ fn probe_hyperx_headset(endpoints: &[HidEndpoint]) -> Option<MouseBatteryInfo> {
         unsafe { close_win_handle(h) };
     }
     None
-}
-
-/// Headset 2: Logitech Wireless Headsets (VID_046D) — G Pro X Wireless, G733, G533, G535, G935, G435
-fn probe_logitech_headset(endpoints: &[HidEndpoint]) -> Option<MouseBatteryInfo> {
-    let is_headset_ep = |e: &&HidEndpoint| -> bool {
-        if e.vid != 0x046D || (e.usage_page != 0xFF00 && e.usage_page != 0xFF43) {
-            return false;
-        }
-        if !((e.in_len == 7 || e.in_len == 20) && (e.out_len == 7 || e.out_len == 20)) {
-            return false;
-        }
-        let low = e.product_name.to_lowercase();
-        let pid_match = matches!(
-            e.pid,
-            0x0AB5 | 0x0ABA | 0x0AC4 | 0x0A87 | 0x0A66 | 0x0ADF | 0x0AF0 | 0x0B1F | 0x0B20 | 0x0AAB | 0x0AAD
-        );
-        pid_match
-            || low.contains("headset")
-            || low.contains("g733")
-            || low.contains("g533")
-            || low.contains("g535")
-            || low.contains("g935")
-            || low.contains("g435")
-            || low.contains("pro x")
-    };
-
-    let ep = endpoints.iter().find(is_headset_ep)?;
-    let h = unsafe {
-        CreateFileW(
-            ep.path_w.as_ptr(),
-            GENERIC_READ | GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            std::ptr::null(),
-            OPEN_EXISTING,
-            FILE_FLAG_OVERLAPPED,
-            0,
-        )
-    };
-    if h == INVALID_HANDLE_VALUE || h == 0 {
-        return None;
-    }
-
-    let report_id: u8 = if ep.out_len == 20 { 0x11 } else { 0x10 };
-    let pkt_len = ep.out_len as usize;
-    let mut found: Option<MouseBatteryInfo> = None;
-
-    'dev: for &dev_idx in &[0xFFu8, 0x01u8] {
-        for &(feat_hi, feat_lo, is_unified) in &[(0x10u8, 0x04u8, true), (0x10u8, 0x00u8, false)] {
-            let mut req = vec![0u8; pkt_len];
-            req[0] = report_id;
-            req[1] = dev_idx;
-            req[2] = 0x00;
-            req[3] = 0x0A;
-            req[4] = feat_hi;
-            req[5] = feat_lo;
-            if !write_hid_packet(h, &req) {
-                continue;
-            }
-            let Some(resp) = read_hid_packet_timeout(h, ep.in_len as usize, 350) else {
-                continue;
-            };
-            if resp.len() < 5 || resp[1] != dev_idx || resp[2] == 0x8F || resp[4] == 0 {
-                continue;
-            }
-            let feat_idx = resp[4];
-            let mut q = vec![0u8; pkt_len];
-            q[0] = report_id;
-            q[1] = dev_idx;
-            q[2] = feat_idx;
-            q[3] = if is_unified { 0x1A } else { 0x0A };
-            if !write_hid_packet(h, &q) {
-                continue;
-            }
-            let Some(b_resp) = read_hid_packet_timeout(h, ep.in_len as usize, 400) else {
-                continue;
-            };
-            if b_resp.len() >= 7 && b_resp[1] == dev_idx && b_resp[2] == feat_idx {
-                let pct = b_resp[4];
-                if pct >= 1 && pct <= 100 {
-                    found = Some(MouseBatteryInfo {
-                        device_name: if !ep.product_name.is_empty() {
-                            ep.product_name.clone()
-                        } else {
-                            "Logitech Wireless Headset".into()
-                        },
-                        brand: "Logitech".into(),
-                        percent: pct,
-                        charging: matches!(b_resp[6], 1 | 2 | 3),
-                        connected: true,
-                        connection: "2.4GHz".into(),
-                    });
-                    break 'dev;
-                }
-            }
-        }
-    }
-
-    unsafe { close_win_handle(h) };
-    found
 }
 
 /// Headset 3: Corsair Wireless Headsets (VID_1B1C) — Void, HS70, HS80, Virtuoso
@@ -1301,19 +1519,119 @@ fn probe_xbox_xinput_battery() -> Option<MouseBatteryInfo> {
     found
 }
 
-/// Universal Bluetooth BLE / Windows PnP Battery Scanner — separates Mouse, Headset, and Controller automatically
-/// Supports Redragon, Havit, Razer, HyperX, Logitech, Corsair, SteelSeries, PlayStation, Xbox, 8BitDo, etc.
-fn probe_pnp_bluetooth_batteries() -> (
-    Option<MouseBatteryInfo>,
-    Option<MouseBatteryInfo>,
-    Option<MouseBatteryInfo>,
-) {
+fn devnode_property(dev_inst: u32, key: &DevPropKey, buf: &mut [u8]) -> Option<usize> {
+    let mut prop_type: u32 = 0;
+    let mut size: u32 = buf.len() as u32;
+    let rc = unsafe {
+        CM_Get_DevNode_PropertyW(dev_inst, key, &mut prop_type, buf.as_mut_ptr(), &mut size, 0)
+    };
+    if rc == 0 {
+        Some(size as usize)
+    } else {
+        None
+    }
+}
+
+/// Reads a string / string-list property; list entries are joined with '|'.
+fn devnode_string(dev_inst: u32, key: &DevPropKey) -> Option<String> {
+    let mut buf = [0u8; 2048];
+    let size = devnode_property(dev_inst, key, &mut buf)?;
+    if size < 2 {
+        return None;
+    }
+    let u16s: Vec<u16> = buf[..size]
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    let s: String = String::from_utf16_lossy(&u16s)
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("|");
+    let s = s.trim().to_string();
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
+}
+
+fn devnode_container(dev_inst: u32) -> Option<[u8; 16]> {
+    let mut buf = [0u8; 16];
+    let size = devnode_property(dev_inst, &DEVPKEY_CONTAINER_ID, &mut buf)?;
+    if size != 16 || buf == [0u8; 16] {
+        return None;
+    }
+    // {00000000-0000-0000-FFFF-FFFFFFFFFFFF} = this PC itself, never a peripheral
+    if buf[..8] == [0u8; 8] && buf[8..] == [0xFFu8; 8] {
+        return None;
+    }
+    Some(buf)
+}
+
+#[derive(Default, Clone, Copy)]
+struct ContainerTraits {
+    audio: bool,
+    game: bool,
+    mouse: bool,
+    keyboard: bool,
+}
+
+/// What Windows itself says lives in each physical device (container): audio endpoints,
+/// mouse / keyboard / game-controller HID collections. Brand- and language-independent.
+fn container_traits(device_ids: &[Vec<u16>]) -> Vec<([u8; 16], ContainerTraits)> {
+    let mut map: Vec<([u8; 16], ContainerTraits)> = Vec::new();
+    for wide_id in device_ids {
+        let mut dev_inst: u32 = 0;
+        if unsafe { CM_Locate_DevNodeW(&mut dev_inst, wide_id.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) } != 0 {
+            continue;
+        }
+        let Some(container) = devnode_container(dev_inst) else {
+            continue;
+        };
+        let class = devnode_string(dev_inst, &DEVPKEY_DEVICE_CLASS)
+            .unwrap_or_default()
+            .to_lowercase();
+        let compat = devnode_string(dev_inst, &DEVPKEY_DEVICE_COMPATIBLE_IDS)
+            .unwrap_or_default()
+            .to_uppercase();
+
+        let audio = class == "audioendpoint" || class == "media";
+        let game = compat.contains("HID_DEVICE_SYSTEM_GAME")
+            || class == "xnacomposite"
+            || class == "xboxcomposite";
+        let mouse = class == "mouse" || compat.contains("HID_DEVICE_SYSTEM_MOUSE");
+        let keyboard = class == "keyboard" || compat.contains("HID_DEVICE_SYSTEM_KEYBOARD");
+        if !(audio || game || mouse || keyboard) {
+            continue;
+        }
+
+        let entry = match map.iter_mut().find(|(c, _)| *c == container) {
+            Some((_, t)) => t,
+            None => {
+                map.push((container, ContainerTraits::default()));
+                &mut map.last_mut().unwrap().1
+            }
+        };
+        entry.audio |= audio;
+        entry.game |= game;
+        entry.mouse |= mouse;
+        entry.keyboard |= keyboard;
+    }
+    map
+}
+
+/// Universal Bluetooth / BLE / Windows PnP battery scanner (any brand). The kind of each device
+/// comes from what Windows installed for it (audio endpoint = headset, mouse collection = mouse,
+/// game collection = controller), with the device name only as a fallback.
+fn probe_pnp_bluetooth_batteries() -> Vec<(MouseBatteryInfo, Option<PeriphKind>, PeriphKind)> {
+    let mut found = Vec::new();
     let mut list_len: u32 = 0;
     let rc = unsafe {
         CM_Get_Device_ID_List_SizeW(&mut list_len, std::ptr::null(), CM_GETIDLIST_FILTER_PRESENT)
     };
     if rc != 0 || list_len == 0 || list_len > 2_000_000 {
-        return (None, None, None);
+        return found;
     }
 
     let mut buf = vec![0u16; list_len as usize];
@@ -1326,94 +1644,85 @@ fn probe_pnp_bluetooth_batteries() -> (
         )
     };
     if rc2 != 0 {
-        return (None, None, None);
+        return found;
     }
 
-    let mouse_hints = [
-        "mouse", "rapoo", "attack", "shark", "lamzu", "pulsar", "vgn", "ajazz", "darmoshark",
-        "superlight", "viper", "deathadder", "mx master", "g305", "g502", "vt1", "vt2", "vt3", "vt9",
-    ];
-    let headset_hints = [
-        "headset", "headphone", "fone", "earbud", "pods", "audio", "hyperx", "cloud",
-        "redragon", "zeus", "havit", "fuxi", "blackshark", "barracuda", "kraken", "nari",
-        "arctis", "nova", "virtuoso", "void", "hs70", "hs80", "g733", "g533", "g535", "g935",
-        "g435", "jbl", "sony", "wh-", "wf-", "edifier", "anker", "soundcore", "qcy", "kz",
-    ];
-    let controller_hints = [
-        "xbox", "dualsense", "dualshock", "wireless controller", "gamepad", "pro controller",
-        "joy-con", "8bitdo", "gamesir", "flydigi", "machenike", "gulikit", "controle",
-    ];
+    let all_ids: Vec<Vec<u16>> = buf
+        .split(|&c| c == 0)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let mut v = s.to_vec();
+            v.push(0);
+            v
+        })
+        .collect();
 
-    let mut bt_mouse: Option<MouseBatteryInfo> = None;
-    let mut bt_headset: Option<MouseBatteryInfo> = None;
-    let mut bt_controller: Option<MouseBatteryInfo> = None;
-
-    for slice in buf.split(|&c| c == 0) {
-        if slice.is_empty() {
-            continue;
-        }
-        let dev_id_str = String::from_utf16_lossy(slice);
-        let id_up = dev_id_str.to_uppercase();
+    // (name, percent, container)
+    let mut battery_nodes: Vec<(String, u8, Option<[u8; 16]>)> = Vec::new();
+    for wide_id in &all_ids {
+        let id_up = String::from_utf16_lossy(&wide_id[..wide_id.len() - 1]).to_uppercase();
         if !id_up.starts_with("BTH") && !id_up.starts_with("HID") {
             continue;
         }
 
-        let mut wide_id = slice.to_vec();
-        wide_id.push(0);
-
         let mut dev_inst: u32 = 0;
-        if unsafe { CM_Locate_DevNodeW(&mut dev_inst, wide_id.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) }
-            != 0
+        if unsafe { CM_Locate_DevNodeW(&mut dev_inst, wide_id.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) } != 0 {
+            continue;
+        }
+
+        let mut batt = [0u8; 1];
+        if devnode_property(dev_inst, &DEVPKEY_BATTERY_LEVEL, &mut batt).is_none()
+            || batt[0] == 0
+            || batt[0] > 100
         {
             continue;
         }
 
-        let mut prop_type: u32 = 0;
-        let mut batt_val: u8 = 0;
-        let mut batt_size: u32 = 1;
-        let got_batt = unsafe {
-            CM_Get_DevNode_PropertyW(
-                dev_inst,
-                &DEVPKEY_BATTERY_LEVEL,
-                &mut prop_type,
-                &mut batt_val,
-                &mut batt_size,
-                0,
-            )
-        };
-        if got_batt != 0 || batt_val == 0 || batt_val > 100 {
+        let dev_name = devnode_string(dev_inst, &DEVPKEY_NAME)
+            .map(|s| s.split('|').next().unwrap_or("").trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Dispositivo Bluetooth".to_string());
+        let container = devnode_container(dev_inst);
+
+        // The same device often shows its battery on several nodes (BTHLE + BTHENUM)
+        if battery_nodes
+            .iter()
+            .any(|(n, _, c)| (container.is_some() && *c == container) || *n == dev_name)
+        {
             continue;
         }
+        battery_nodes.push((dev_name, batt[0], container));
+    }
 
-        let mut name_buf = [0u8; 512];
-        let mut name_size: u32 = name_buf.len() as u32;
-        let mut name_type: u32 = 0;
-        let dev_name = if unsafe {
-            CM_Get_DevNode_PropertyW(
-                dev_inst,
-                &DEVPKEY_NAME,
-                &mut name_type,
-                name_buf.as_mut_ptr(),
-                &mut name_size,
-                0,
-            )
-        } == 0
-            && name_size >= 2
-        {
-            let u16s: Vec<u16> = name_buf[..name_size as usize]
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .take_while(|&w| w != 0)
-                .collect();
-            String::from_utf16_lossy(&u16s).trim().to_string()
+    if battery_nodes.is_empty() {
+        return found;
+    }
+
+    let traits = container_traits(&all_ids);
+
+    for (dev_name, percent, container) in battery_nodes {
+        let t = container
+            .and_then(|c| traits.iter().find(|(k, _)| *k == c).map(|(_, t)| *t))
+            .unwrap_or_default();
+        let by_system = if t.game {
+            Some(PeriphKind::Controller)
+        } else if t.audio {
+            Some(PeriphKind::Headset)
+        } else if t.mouse {
+            Some(PeriphKind::Mouse)
+        } else if t.keyboard {
+            Some(PeriphKind::Keyboard)
         } else {
-            "Dispositivo Bluetooth".to_string()
+            None
+        };
+        let Some(kind) = by_system.or_else(|| classify_by_name(&dev_name)) else {
+            continue;
         };
 
         let low = dev_name.to_lowercase();
         let brand = if low.contains("xbox") {
             "Xbox"
-        } else if low.contains("dualsense") || low.contains("dualshock") || low.contains("wireless controller") {
+        } else if low.contains("dualsense") || low.contains("dualshock") {
             "PlayStation"
         } else if low.contains("pro controller") || low.contains("joy-con") {
             "Nintendo"
@@ -1423,49 +1732,47 @@ fn probe_pnp_bluetooth_batteries() -> (
             "GameSir"
         } else if low.contains("rapoo") {
             "Rapoo"
-        } else if low.contains("hyperx") || low.contains("cloud") {
+        } else if low.contains("hyperx") {
             "HyperX"
-        } else if low.contains("logitech") || low.contains("g pro") || low.contains("g733") || low.contains("g435") {
+        } else if low.contains("logi") || low.starts_with("mx ") {
             "Logitech"
-        } else if low.contains("redragon") || low.contains("zeus") {
+        } else if low.contains("redragon") {
             "Redragon"
-        } else if low.contains("havit") || low.contains("fuxi") {
+        } else if low.contains("havit") {
             "Havit"
-        } else if low.contains("attack") || low.contains("shark") {
+        } else if low.contains("attack shark") {
             "Attack Shark"
-        } else if low.contains("razer") || low.contains("blackshark") || low.contains("barracuda") {
+        } else if low.contains("razer") {
             "Razer"
         } else if low.contains("corsair") {
             "Corsair"
         } else if low.contains("steelseries") || low.contains("arctis") {
             "SteelSeries"
+        } else if low.contains("jbl") {
+            "JBL"
+        } else if low.contains("sony") || low.starts_with("wh-") || low.starts_with("wf-") {
+            "Sony"
         } else {
             "Bluetooth"
         };
 
-        let info = MouseBatteryInfo {
-            device_name: dev_name,
-            brand: brand.into(),
-            percent: batt_val,
-            charging: false,
-            connected: true,
-            connection: "Bluetooth".into(),
-        };
-
-        if bt_controller.is_none() && controller_hints.iter().any(|h| low.contains(h)) {
-            bt_controller = Some(info);
-        } else if bt_headset.is_none() && headset_hints.iter().any(|h| low.contains(h)) {
-            bt_headset = Some(info);
-        } else if bt_mouse.is_none() && mouse_hints.iter().any(|h| low.contains(h)) {
-            bt_mouse = Some(info);
-        }
+        found.push((
+            MouseBatteryInfo {
+                device_name: dev_name,
+                brand: brand.into(),
+                percent,
+                charging: false,
+                connected: true,
+                connection: "Bluetooth".into(),
+            },
+            Some(kind),
+            kind,
+        ));
     }
-
-    (bt_mouse, bt_headset, bt_controller)
+    found
 }
 
-/// Scans connected wireless mice, headsets, and game controllers (PS5 / PS4 / Xbox / BT).
-pub fn get_peripheral_batteries() -> PeripheralBatteries {
+fn scan_peripheral_batteries() -> PeripheralBatteries {
     let target_vids: &[u16] = &[
         0x24AE, // Rapoo
         0x046D, // Logitech
@@ -1482,49 +1789,60 @@ pub fn get_peripheral_batteries() -> PeripheralBatteries {
         .iter()
         .any(|e| matches!(e.vid, 0x24AE | 0x046D | 0x1D57 | 0x3554 | 0x373B | 0x25A7));
 
-    let mut live_mouse = probe_rapoo_battery(&endpoints)
-        .or_else(|| probe_logitech_battery(&endpoints))
-        .or_else(|| probe_compx_attack_shark_battery(&endpoints));
+    let mut slots = Slots::default();
 
-    let mut live_headset = probe_hyperx_headset(&endpoints)
-        .or_else(|| probe_logitech_headset(&endpoints))
-        .or_else(|| probe_corsair_headset(&endpoints))
-        .or_else(|| probe_steelseries_headset(&endpoints));
+    // Every probe result goes through `place`, which files it under the device's real kind
+    // (device-reported type, then product name), not under the probe that found it.
+    if let Some(i) = probe_rapoo_battery(&endpoints) {
+        slots.place(i, None, PeriphKind::Mouse);
+    }
+    for (i, known, fallback) in probe_logitech_devices(&endpoints) {
+        slots.place(i, known, fallback);
+    }
+    if slots.mouse.is_none() {
+        if let Some(i) = probe_compx_attack_shark_battery(&endpoints) {
+            slots.place(i, None, PeriphKind::Mouse);
+        }
+    }
+    let headset_probes: [fn(&[HidEndpoint]) -> Option<MouseBatteryInfo>; 3] = [
+        probe_hyperx_headset,
+        probe_corsair_headset,
+        probe_steelseries_headset,
+    ];
+    for probe in headset_probes {
+        if slots.headset.as_ref().map_or(false, |h| h.connected) {
+            break;
+        }
+        if let Some(i) = probe(&endpoints) {
+            slots.place(i, None, PeriphKind::Headset);
+        }
+    }
 
     // PlayStation HID (exact %) -> Xbox XInput (<1ms)
-    let ps_ctrl = probe_playstation_controller(&endpoints);
-    let xbox_xinput = if ps_ctrl.is_none() {
+    if let Some(i) = probe_playstation_controller(&endpoints) {
+        slots.place(i, Some(PeriphKind::Controller), PeriphKind::Controller);
+    }
+    let xbox_xinput = if slots.controller.is_none() {
         probe_xbox_xinput_battery()
     } else {
         None
     };
 
-    // Only run Windows PnP Bluetooth scan if any slot needs BT info (e.g. exact % for Xbox BLE or BT mouse/headset/controller)
-    let need_bt_scan = live_mouse.is_none()
-        || live_headset.is_none()
-        || ps_ctrl.is_none();
-
-    let mut live_controller = ps_ctrl;
-    if need_bt_scan {
-        let (bt_mouse, bt_headset, bt_controller) = probe_pnp_bluetooth_batteries();
-        if live_mouse.is_none() {
-            live_mouse = bt_mouse;
+    // Bluetooth / BLE batteries reported by Windows, for any slot still empty
+    if slots.mouse.is_none() || slots.headset.is_none() || slots.controller.is_none() {
+        for (i, known, fallback) in probe_pnp_bluetooth_batteries() {
+            slots.place(i, known, fallback);
         }
-        if live_headset.is_none() {
-            live_headset = bt_headset;
-        }
-        if live_controller.is_none() {
-            // Prefer Bluetooth exact % over XInput coarse buckets (5/25/65/100) when both exist
-            live_controller = bt_controller.or(xbox_xinput);
-        }
-    } else if live_controller.is_none() {
-        live_controller = xbox_xinput;
+    }
+    // Prefer Bluetooth exact % over XInput coarse buckets (5/25/65/100) when both exist
+    if let Some(i) = xbox_xinput {
+        slots.place(i, Some(PeriphKind::Controller), PeriphKind::Controller);
     }
 
     let mut out = PeripheralBatteries {
-        mouse: live_mouse,
-        headset: live_headset,
-        controller: live_controller,
+        mouse: slots.mouse,
+        headset: slots.headset,
+        controller: slots.controller,
     };
 
     if let Ok(mut cache) = last_batteries_cache().lock() {
@@ -1552,16 +1870,96 @@ pub fn get_peripheral_batteries() -> PeripheralBatteries {
             cache.mouse_missed_polls = 0;
         }
 
-        if out.headset.is_some() {
-            cache.headset = out.headset.clone();
-        } else {
-            cache.headset = None;
-        }
+        cache.headset = out.headset.clone();
     }
 
     out
 }
 
+static SCAN_LOCK: Mutex<()> = Mutex::new(());
+static LAST_SCAN: Mutex<Option<PeripheralBatteries>> = Mutex::new(None);
+
+/// Scans connected wireless mice, headsets, and game controllers (PS5 / PS4 / Xbox / BT).
+///
+/// Only one scan talks to the devices at a time: two scans at once (timer + plug event +
+/// click) would read each other's HID replies and both come back empty. A call that arrives
+/// while a scan is running waits for it and gets its result.
+pub fn get_peripheral_batteries() -> PeripheralBatteries {
+    match SCAN_LOCK.try_lock() {
+        Ok(_guard) => {
+            let out = scan_peripheral_batteries();
+            *LAST_SCAN.lock().unwrap_or_else(|e| e.into_inner()) = Some(out.clone());
+            out
+        }
+        Err(_) => {
+            let _guard = SCAN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let last = LAST_SCAN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            match last {
+                Some(out) => out,
+                None => {
+                    let out = scan_peripheral_batteries();
+                    *LAST_SCAN.lock().unwrap_or_else(|e| e.into_inner()) = Some(out.clone());
+                    out
+                }
+            }
+        }
+    }
+}
+
 pub fn get_mouse_battery() -> Option<MouseBatteryInfo> {
     get_peripheral_batteries().mouse
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_go_to_the_right_kind() {
+        use PeriphKind::*;
+        let cases = [
+            ("PRO X SUPERLIGHT", Some(Mouse)),
+            ("Logitech G Pro X Superlight 2", Some(Mouse)),
+            ("MX Master 3S", Some(Mouse)),
+            ("Redragon M808 Storm Mouse", Some(Mouse)),
+            ("Attack Shark X3", Some(Mouse)),
+            ("Razer BlackShark V2 Pro", Some(Headset)),
+            ("HyperX Cloud III Wireless", Some(Headset)),
+            ("G733 Gaming Headset", Some(Headset)),
+            ("Redragon Zeus Pro", None),
+            ("WH-1000XM5", Some(Headset)),
+            ("DualSense Wireless Controller", Some(Controller)),
+            ("Xbox Wireless Controller", Some(Controller)),
+            ("MX Keys S", Some(Keyboard)),
+            ("USB Receiver", None),
+            ("Keychron K2", None),
+        ];
+        for (name, want) in cases {
+            assert_eq!(classify_by_name(name), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn device_type_beats_name() {
+        let mut s = Slots::default();
+        let info = MouseBatteryInfo {
+            device_name: "PRO X Wireless".into(),
+            brand: "Logitech".into(),
+            percent: 80,
+            charging: false,
+            connected: true,
+            connection: "2.4GHz".into(),
+        };
+        s.place(info, Some(PeriphKind::Mouse), PeriphKind::Headset);
+        assert!(s.mouse.is_some() && s.headset.is_none());
+    }
+
+    /// Real scan of this machine's peripherals: `cargo test --lib live_scan -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_scan() {
+        let t = std::time::Instant::now();
+        let out = get_peripheral_batteries();
+        println!("{:#?}\nscan took {:?}", out, t.elapsed());
+    }
 }
