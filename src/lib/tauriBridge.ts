@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   ActiveDnsInfo,
@@ -21,7 +21,6 @@ import type {
   LivePerfSnapshot,
   MedalConfig,
   MedalStatus,
-  MouseBatteryInfo,
   PeripheralBatteries,
   PluginDownloadProgress,
   PortablePaths,
@@ -91,7 +90,7 @@ export async function subscribePluginDownloadProgress(
 }
 
 export async function getAppVersion(): Promise<string> {
-  if (!isTauriEnv()) return "v1.2.4";
+  if (!isTauriEnv()) return "v1.2.5";
   return invoke<string>("get_app_version");
 }
 
@@ -141,6 +140,22 @@ export async function subscribeHardwareChanged(handler: () => void): Promise<Unl
 export async function getWindowsUsername(): Promise<string> {
   if (!isTauriEnv()) return "Ronaldo";
   return invoke<string>("get_windows_username");
+}
+
+export async function sendWindowsNotification(
+  title: string,
+  body: string,
+  options?: { silent?: boolean; tag?: string }
+): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: `[Preview] Notificação: ${title}` };
+  }
+  return invoke<TaskResult>("send_windows_notification", {
+    title,
+    body,
+    silent: options?.silent ?? false,
+    tag: options?.tag ?? null,
+  });
 }
 
 export async function getPeripheralBatteries(): Promise<PeripheralBatteries> {
@@ -250,14 +265,6 @@ export async function saveProfileJson(profileJson: string): Promise<string> {
   return invoke<string>("save_profile_json", { profileJson });
 }
 
-export async function fetchRemoteProfile(url: string): Promise<string> {
-  if (!isTauriEnv()) {
-    const res = await fetch(url);
-    return res.text();
-  }
-  return invoke<string>("fetch_remote_profile", { url });
-}
-
 export async function relaunchAsAdmin(): Promise<void> {
   if (!isTauriEnv()) return;
   return invoke("relaunch_as_admin");
@@ -285,36 +292,6 @@ export async function pickFolder(defaultPath?: string): Promise<string | null> {
     title: "Selecionar pasta",
   });
   return typeof selected === "string" ? selected : null;
-}
-
-export async function exportProfileDialog(profileJson: string): Promise<boolean> {
-  if (!isTauriEnv()) {
-    const blob = new Blob([profileJson], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "forgepc-profile.json";
-    a.click();
-    return true;
-  }
-  const dest = await saveDialog({
-    defaultPath: "forgepc-profile.json",
-    filters: [{ name: "ForgePC Profile JSON", extensions: ["json"] }],
-    title: "Exportar perfil do ForgePC",
-  });
-  if (!dest) return false;
-  await invoke("export_profile_to_file", { destPath: dest, profileJson });
-  return true;
-}
-
-export async function importProfileDialog(): Promise<string | null> {
-  if (!isTauriEnv()) return null;
-  const selected = await openDialog({
-    multiple: false,
-    filters: [{ name: "ForgePC Profile JSON", extensions: ["json"] }],
-    title: "Importar perfil do ForgePC",
-  });
-  if (typeof selected !== "string") return null;
-  return invoke<string>("read_text_file", { path: selected });
 }
 
 export async function readLocalFileExpanded(path: string): Promise<string> {

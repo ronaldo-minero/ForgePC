@@ -448,7 +448,16 @@ fn read_perf_counters() -> (u32, u32, f64, f64, f64) {
 struct CpuTempCache {
     value: Option<f64>,
     last_checked: Option<Instant>,
+    /// A refresh (PowerShell) is running: never start a second one.
+    refreshing: bool,
 }
+
+/// Reading the temperature launches PowerShell (~0.3–0.5 s of CPU each time), so it is
+/// refreshed sparingly: temperature changes slowly, and on PCs without a readable sensor
+/// (no LibreHardwareMonitor and no ACPI thermal zone, common on desktops) asking again every
+/// few seconds only burns CPU.
+const CPU_TEMP_REFRESH_OK: u64 = 30;
+const CPU_TEMP_REFRESH_NO_SENSOR: u64 = 600;
 
 static CPU_TEMP_CACHE: OnceLock<Mutex<CpuTempCache>> = OnceLock::new();
 
@@ -457,15 +466,22 @@ fn sample_cpu_temp_cached() -> Option<f64> {
         Mutex::new(CpuTempCache {
             value: None,
             last_checked: None,
+            refreshing: false,
         })
     });
     if let Ok(mut guard) = mutex.lock() {
-        if let Some(t) = guard.last_checked {
-            if t.elapsed().as_secs() < 12 {
-                return guard.value;
-            }
+        let refresh_after = if guard.value.is_some() {
+            CPU_TEMP_REFRESH_OK
+        } else {
+            CPU_TEMP_REFRESH_NO_SENSOR
+        };
+        if guard.refreshing
+            || guard.last_checked.map_or(false, |t| t.elapsed().as_secs() < refresh_after)
+        {
+            return guard.value;
         }
         guard.last_checked = Some(Instant::now());
+        guard.refreshing = true;
         // Spawn background refresh so get_live_perf_snapshot() stays <1ms and never blocks!
         std::thread::spawn(move || {
             let script = r#"
@@ -488,13 +504,15 @@ if ($null -ne $t) { Write-Output $t }
                 .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
                 .creation_flags(0x08000000)
                 .output();
-            if let Ok(o) = out {
+            let parsed = out.ok().and_then(|o| {
                 let s = String::from_utf8_lossy(&o.stdout).trim().replace(',', ".");
-                let parsed = s.parse::<f64>().ok().filter(|&v| v > 22.0 && v < 115.0);
-                if let Some(m) = CPU_TEMP_CACHE.get() {
-                    if let Ok(mut g) = m.lock() {
-                        g.value = parsed;
-                    }
+                s.parse::<f64>().ok().filter(|&v| v > 22.0 && v < 115.0)
+            });
+            if let Some(m) = CPU_TEMP_CACHE.get() {
+                if let Ok(mut g) = m.lock() {
+                    g.value = parsed;
+                    g.last_checked = Some(Instant::now());
+                    g.refreshing = false;
                 }
             }
         });

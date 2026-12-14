@@ -34,6 +34,11 @@ import { DEFAULT_PROFILE, TWEAKS_CATALOG } from "./data/defaultProfile";
 import { TAB_META, isTabId, normalizeTabOrder } from "./data/navigation";
 import { TabOrderContext } from "./components/TabEyebrow";
 import {
+  evaluateBatteryAlerts,
+  normalizeBatteryAlerts,
+  type BatteryAlertMemoryMap,
+} from "./lib/batteryAlerts";
+import {
   applyCustomFile,
   applyGameAction,
   applySelfUpdate,
@@ -54,6 +59,7 @@ import {
   relaunchAsAdmin,
   runTweak,
   saveProfileJson,
+  sendWindowsNotification,
   subscribeHardwareChanged,
   subscribeTaskLogs,
   takePostUpdateVersion,
@@ -61,6 +67,7 @@ import {
 } from "./lib/tauriBridge";
 import type {
   AppItem,
+  BatteryAlertSettings,
   CustomFileTask,
   GameGuide,
   GameModAction,
@@ -84,7 +91,7 @@ interface ToastMessage {
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
   const [windowsUsername, setWindowsUsername] = useState<string>("");
-  const [appVersion, setAppVersion] = useState<string>("v1.2.4");
+  const [appVersion, setAppVersion] = useState<string>("v1.2.5");
   const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateInfo | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -178,6 +185,17 @@ export default function App() {
   const changeTabOrder = useCallback((order: TabId[] | null) => {
     setProfile((prev) => ({ ...prev, tabOrder: order }));
   }, []);
+
+  // Notificações do Windows para bateria dos periféricos (Configurações → Notificações)
+  const batteryAlerts = useMemo(
+    () => normalizeBatteryAlerts(profile.batteryAlerts),
+    [profile.batteryAlerts]
+  );
+  const changeBatteryAlerts = useCallback((next: BatteryAlertSettings) => {
+    setProfile((prev) => ({ ...prev, batteryAlerts: next }));
+  }, []);
+  const batteryAlertsEnabledRef = useRef(batteryAlerts.enabled);
+  batteryAlertsEnabledRef.current = batteryAlerts.enabled;
 
   // Atalhos globais: Ctrl+K abre a paleta, Ctrl+1…9 troca de aba (na ordem da barra lateral)
   useEffect(() => {
@@ -287,11 +305,17 @@ export default function App() {
 
   useEffect(() => {
     refreshBatteries();
-    const timer = window.setInterval(() => {
+    const visibleTimer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         refreshBatteries();
       }
     }, 12_000);
+    // Quando minimizado (ex.: durante um jogo), continua checando a cada 45s se os alertas estiverem ativos
+    const bgTimer = window.setInterval(() => {
+      if (document.visibilityState !== "visible" && batteryAlertsEnabledRef.current) {
+        refreshBatteries();
+      }
+    }, 45_000);
     const onVis = () => {
       if (document.visibilityState === "visible") {
         refreshBatteries();
@@ -299,10 +323,31 @@ export default function App() {
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
-      window.clearInterval(timer);
+      window.clearInterval(visibleTimer);
+      window.clearInterval(bgTimer);
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [refreshBatteries]);
+
+  // Avalia níveis de bateria e dispara notificações nativas do Windows (com histerese anti-spam)
+  const batteryAlertMemRef = useRef<BatteryAlertMemoryMap>({});
+  const prevAlertThresholdRef = useRef<number>(batteryAlerts.lowThreshold);
+  useEffect(() => {
+    if (!profileLoaded) return;
+    if (prevAlertThresholdRef.current !== batteryAlerts.lowThreshold) {
+      prevAlertThresholdRef.current = batteryAlerts.lowThreshold;
+      for (const mem of Object.values(batteryAlertMemRef.current)) {
+        if (mem) mem.lowNotified = false;
+      }
+    }
+    const alerts = evaluateBatteryAlerts(batteries, batteryAlerts, batteryAlertMemRef.current);
+    for (const alert of alerts) {
+      void sendWindowsNotification(alert.title, alert.body, {
+        silent: alert.silent,
+        tag: alert.tag,
+      });
+    }
+  }, [batteries, batteryAlerts, profileLoaded]);
 
   // Automatic real-time Plug & Play detection (USB / Bluetooth / Controller / Headset / Disk)
   useEffect(() => {
@@ -774,7 +819,6 @@ export default function App() {
       <TitleBar
         isAdmin={hardware?.isAdmin ?? false}
         appVersion={appVersion}
-        portablePaths={portablePaths}
         activeTaskLabel={activeTaskLabel}
         batteries={batteries}
         onRefreshBatteries={refreshBatteries}
@@ -923,6 +967,9 @@ export default function App() {
               onNotify={pushToast}
               tabOrder={tabOrder}
               onChangeTabOrder={changeTabOrder}
+              batteryAlerts={batteryAlerts}
+              onChangeBatteryAlerts={changeBatteryAlerts}
+              batteries={batteries}
               portablePaths={portablePaths}
               appVersion={appVersion}
             />

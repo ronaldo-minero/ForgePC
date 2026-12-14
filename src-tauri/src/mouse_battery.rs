@@ -549,70 +549,140 @@ fn write_hid_packet(handle: isize, data: &[u8]) -> bool {
     success
 }
 
+/// Reads a Rapoo status report into a battery reading, if it carries one.
+fn parse_rapoo_packet(pkt: &[u8], product_name: &str, pid: u16) -> Option<MouseBatteryInfo> {
+    // 19-byte format: [0]=0x07, [1]=conn/sensor, [7]=status(1=battery,2=charging), [8]=percent
+    if pkt.len() >= 9 && pkt[0] == 0x07 && pkt[8] >= 1 && pkt[8] <= 100 {
+        let conn = match pkt[1] & 0x0F {
+            1 => "Bluetooth",
+            2 => "Cabo USB",
+            _ => "2.4GHz",
+        };
+        let charging = pkt[7] == 0x02 || (pkt[1] & 0x0F) == 0x02;
+        let name = if !product_name.is_empty() && !product_name.to_lowercase().contains("receiver") {
+            product_name.to_string()
+        } else {
+            format!("Rapoo Mouse (PID {:04X})", pid)
+        };
+        return Some(MouseBatteryInfo {
+            device_name: name,
+            brand: "Rapoo".into(),
+            percent: pkt[8],
+            charging,
+            connected: true,
+            connection: conn.into(),
+        });
+    }
+    // 7-byte format: [0]=0xBB [1]=0xB0 [5]=status [6]=percent
+    if pkt.len() >= 7 && pkt[0] == 0xBB && pkt[1] == 0xB0 && pkt[6] >= 1 && pkt[6] <= 100 {
+        return Some(MouseBatteryInfo {
+            device_name: if !product_name.is_empty() {
+                product_name.to_string()
+            } else {
+                "Rapoo Mouse".into()
+            },
+            brand: "Rapoo".into(),
+            percent: pkt[6],
+            charging: pkt[5] == 0x02,
+            connected: true,
+            connection: "2.4GHz".into(),
+        });
+    }
+    None
+}
+
+/// Last reading from the Rapoo listener: (when, endpoint path, reading).
+static RAPOO_LAST: Mutex<Option<(std::time::Instant, Vec<u16>, MouseBatteryInfo)>> = Mutex::new(None);
+/// Endpoint path the listener thread is currently reading, if any.
+static RAPOO_LISTENING: Mutex<Option<Vec<u16>>> = Mutex::new(None);
+/// A reading older than this means the mouse went quiet (off / asleep / out of range).
+const RAPOO_FRESH: std::time::Duration = std::time::Duration::from_secs(12);
+
+/// Keeps the receiver's status endpoint open and records every battery report it pushes.
+/// The wait is a kernel wait (0% CPU). Ends when the receiver is unplugged or another
+/// endpoint takes over.
+fn rapoo_listener(path_w: Vec<u16>, in_len: usize, product_name: String, pid: u16) {
+    let Some(h) = open_hid_rw(&path_w) else {
+        *RAPOO_LISTENING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return;
+    };
+    let mut quick_failures = 0u8;
+    loop {
+        let still_mine = RAPOO_LISTENING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map_or(false, |p| *p == path_w);
+        if !still_mine {
+            break;
+        }
+        let started = std::time::Instant::now();
+        match read_hid_packet_timeout(h, in_len, 5000) {
+            Some(pkt) => {
+                quick_failures = 0;
+                if let Some(info) = parse_rapoo_packet(&pkt, &product_name, pid) {
+                    *RAPOO_LAST.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some((std::time::Instant::now(), path_w.clone(), info));
+                }
+            }
+            None => {
+                // A timeout takes the full 5 s; failing at once means the receiver is gone.
+                if started.elapsed() < std::time::Duration::from_millis(50) {
+                    quick_failures += 1;
+                    if quick_failures >= 3 {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+            }
+        }
+    }
+    unsafe { close_win_handle(h) };
+    let mut listening = RAPOO_LISTENING.lock().unwrap_or_else(|e| e.into_inner());
+    if listening.as_ref().map_or(false, |p| *p == path_w) {
+        *listening = None;
+    }
+}
+
+fn rapoo_fresh_reading(path_w: &[u16]) -> Option<MouseBatteryInfo> {
+    let last = RAPOO_LAST.lock().unwrap_or_else(|e| e.into_inner());
+    match last.as_ref() {
+        Some((at, p, info)) if p.as_slice() == path_w && at.elapsed() < RAPOO_FRESH => Some(info.clone()),
+        _ => None,
+    }
+}
+
 /// 1. Rapoo 2.4GHz / Wired (VID_24AE) — supports 19-byte (VT1/VT2/VT3/VT9, report 0x07) & 7-byte (0xBB 0xB0)
+///
+/// The mouse pushes its status by itself every ~3–4 s and can't be asked for it, so a
+/// background listener keeps the latest report; a scan just reads it (instant). Only the
+/// very first scan, or one right after the mouse wakes up, waits for the next report.
 fn probe_rapoo_battery(endpoints: &[HidEndpoint]) -> Option<MouseBatteryInfo> {
     let ep = endpoints
         .iter()
         .find(|e| e.vid == 0x24AE && e.usage_page == 0xFF00 && e.usage == 0x0002 && e.in_len >= 7)?;
 
-    let h = unsafe {
-        CreateFileW(
-            ep.path_w.as_ptr(),
-            GENERIC_READ | GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            std::ptr::null(),
-            OPEN_EXISTING,
-            FILE_FLAG_OVERLAPPED,
-            0,
-        )
-    };
-    if h == INVALID_HANDLE_VALUE || h == 0 {
-        return None;
-    }
-
-    let mut found: Option<MouseBatteryInfo> = None;
-    // Single passive wait up to 2.6s (kernel WaitForSingleObject = 0% CPU while waiting)
-    if let Some(pkt) = read_hid_packet_timeout(h, ep.in_len as usize, 2600) {
-        // 19-byte format: [0]=0x07, [1]=conn/sensor, [7]=status(1=battery,2=charging), [8]=percent
-        if pkt.len() >= 9 && pkt[0] == 0x07 && pkt[8] >= 1 && pkt[8] <= 100 {
-            let conn = match pkt[1] & 0x0F {
-                0 => "2.4GHz",
-                1 => "Bluetooth",
-                2 => "Cabo USB",
-                _ => "2.4GHz",
-            };
-            let charging = pkt[7] == 0x02 || (pkt[1] & 0x0F) == 0x02;
-            let name = if !ep.product_name.is_empty() && !ep.product_name.to_lowercase().contains("receiver") {
-                ep.product_name.clone()
-            } else {
-                format!("Rapoo Mouse (PID {:04X})", ep.pid)
-            };
-            found = Some(MouseBatteryInfo {
-                device_name: name,
-                brand: "Rapoo".into(),
-                percent: pkt[8],
-                charging,
-                connected: true,
-                connection: conn.into(),
-            });
-        } else if pkt.len() >= 7 && pkt[0] == 0xBB && pkt[1] == 0xB0 && pkt[6] >= 1 && pkt[6] <= 100 {
-            found = Some(MouseBatteryInfo {
-                device_name: if !ep.product_name.is_empty() {
-                    ep.product_name.clone()
-                } else {
-                    "Rapoo Mouse".into()
-                },
-                brand: "Rapoo".into(),
-                percent: pkt[6],
-                charging: pkt[5] == 0x02,
-                connected: true,
-                connection: "2.4GHz".into(),
-            });
+    {
+        let mut listening = RAPOO_LISTENING.lock().unwrap_or_else(|e| e.into_inner());
+        if listening.as_ref().map_or(true, |p| *p != ep.path_w) {
+            *listening = Some(ep.path_w.clone());
+            let (path, in_len, name, pid) =
+                (ep.path_w.clone(), ep.in_len as usize, ep.product_name.clone(), ep.pid);
+            std::thread::spawn(move || rapoo_listener(path, in_len, name, pid));
         }
     }
 
-    unsafe { close_win_handle(h) };
-    found
+    if let Some(info) = rapoo_fresh_reading(&ep.path_w) {
+        return Some(info);
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(4500);
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if let Some(info) = rapoo_fresh_reading(&ep.path_w) {
+            return Some(info);
+        }
+    }
+    None
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1906,10 +1976,6 @@ pub fn get_peripheral_batteries() -> PeripheralBatteries {
     }
 }
 
-pub fn get_mouse_battery() -> Option<MouseBatteryInfo> {
-    get_peripheral_batteries().mouse
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1958,8 +2024,16 @@ mod tests {
     #[test]
     #[ignore]
     fn live_scan() {
-        let t = std::time::Instant::now();
-        let out = get_peripheral_batteries();
-        println!("{:#?}\nscan took {:?}", out, t.elapsed());
+        for i in 0..6 {
+            let t = std::time::Instant::now();
+            let out = get_peripheral_batteries();
+            println!(
+                "scan {i}: mouse={:?} headset={:?} took {:?}",
+                out.mouse.map(|m| (m.device_name, m.percent, m.connected)),
+                out.headset.map(|h| (h.device_name, h.percent)),
+                t.elapsed()
+            );
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
     }
 }

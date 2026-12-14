@@ -1,26 +1,49 @@
 import {
+  BatteryCharging,
+  BatteryLow,
+  Bell,
   Check,
   Copy,
   Database,
   Download,
   FolderOpen,
+  Gamepad2,
+  Headphones,
   LayoutList,
+  Mouse,
   Package,
   RefreshCw,
+  Send,
   Trash2,
   Upload,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  BATTERY_ALERT_MAX,
+  BATTERY_ALERT_MIN,
+  type PeripheralKind,
+} from "../lib/batteryAlerts";
 import {
   getFivemPluginStatus,
   importFivemPluginDialog,
   installFivemPlugin,
   openFolder,
+  sendWindowsNotification,
   subscribePluginDownloadProgress,
   uninstallFivemPlugin,
 } from "../lib/tauriBridge";
-import type { FivemPluginStatus, PluginDownloadProgress, PortablePaths, TabId } from "../types";
+import type {
+  BatteryAlertSettings,
+  FivemPluginStatus,
+  PeripheralBatteries,
+  PluginDownloadProgress,
+  PortablePaths,
+  TabId,
+} from "../types";
 import { SpotlightCard } from "./SpotlightCard";
+import { TabEyebrow } from "./TabEyebrow";
 import { TabOrderEditor } from "./TabOrderEditor";
 
 function SectionTitle({
@@ -42,13 +65,51 @@ function SectionTitle({
     </div>
   );
 }
-import { TabEyebrow } from "./TabEyebrow";
+
+const BATTERY_THRESHOLD_PRESETS = [10, 15, 20, 25, 30] as const;
+
+function ToggleSwitch({
+  checked,
+  onChange,
+  disabled,
+  ariaLabel,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  ariaLabel: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default ${
+        checked
+          ? "bg-white border-white"
+          : "bg-white/[0.06] border-white/[0.15] hover:border-white/30"
+      }`}
+    >
+      <span
+        className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+          checked ? "translate-x-[18px] bg-black" : "translate-x-[2px] bg-zinc-400"
+        }`}
+      />
+    </button>
+  );
+}
 
 interface SettingsTabProps {
   onPluginChanged?: () => void;
   onNotify?: (kind: "success" | "error" | "info", text: string) => void;
   tabOrder: TabId[];
   onChangeTabOrder: (order: TabId[] | null) => void;
+  batteryAlerts: BatteryAlertSettings;
+  onChangeBatteryAlerts: (next: BatteryAlertSettings) => void;
+  batteries: PeripheralBatteries;
   portablePaths: PortablePaths | null;
   appVersion: string;
 }
@@ -58,6 +119,9 @@ export function SettingsTab({
   onNotify,
   tabOrder,
   onChangeTabOrder,
+  batteryAlerts,
+  onChangeBatteryAlerts,
+  batteries,
   portablePaths,
   appVersion,
 }: SettingsTabProps) {
@@ -65,6 +129,32 @@ export function SettingsTab({
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [busyPlugin, setBusyPlugin] = useState<"install" | "import" | "uninstall" | null>(null);
   const [dlProgress, setDlProgress] = useState<PluginDownloadProgress | null>(null);
+  const [testingNotify, setTestingNotify] = useState(false);
+
+  const updateBatteryAlerts = (patch: Partial<BatteryAlertSettings>) => {
+    onChangeBatteryAlerts({ ...batteryAlerts, ...patch });
+  };
+
+  const handleTestNotification = async () => {
+    setTestingNotify(true);
+    try {
+      const res = await sendWindowsNotification(
+        `Teste de alerta de bateria (${batteryAlerts.lowThreshold}%)`,
+        `Quando um periférico monitorado atingir ${batteryAlerts.lowThreshold}% ou menos, o ForgePC avisará assim no Windows.`,
+        { silent: !batteryAlerts.sound, tag: "test" }
+      );
+      onNotify?.(
+        res.ok ? "success" : "error",
+        res.ok
+          ? "Notificação de teste enviada ao Windows (verifique a Central de Ações se o Não Perturbe estiver ativo)."
+          : res.message
+      );
+    } catch (e) {
+      onNotify?.("error", String(e));
+    } finally {
+      setTestingNotify(false);
+    }
+  };
 
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true);
@@ -144,10 +234,224 @@ export function SettingsTab({
             Configurações
           </h1>
           <p className="text-[13px] text-zinc-400">
-            Organize a barra lateral, gerencie módulos opcionais e veja onde o ForgePC guarda seus dados.
+            Configure alertas do Windows, organize a barra lateral, gerencie módulos opcionais e veja onde o ForgePC guarda seus dados.
           </p>
         </div>
       </div>
+
+      {/* Section: Windows Battery Notifications */}
+      <section className="space-y-3">
+        <SectionTitle icon={Bell} title="Notificações do Windows · Bateria dos periféricos">
+          <button
+            onClick={handleTestNotification}
+            disabled={testingNotify}
+            className="btn-mono-secondary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
+          >
+            <Send className="w-3.5 h-3.5 text-zinc-400" />
+            {testingNotify ? "Enviando..." : "Testar notificação"}
+          </button>
+        </SectionTitle>
+
+        <SpotlightCard active={batteryAlerts.enabled} className="rounded-xl p-5 space-y-5">
+          {/* Master Toggle */}
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <BatteryLow className="w-4 h-4 text-white shrink-0" />
+                <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-white">
+                  Alertas de bateria no Windows
+                </h2>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono-code ${
+                    batteryAlerts.enabled
+                      ? "bg-white text-black font-bold"
+                      : "bg-white/[0.06] border border-white/[0.1] text-zinc-400"
+                  }`}
+                >
+                  {batteryAlerts.enabled ? "ATIVO" : "DESATIVADO"}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Exibe uma notificação nativa do Windows quando a bateria dos periféricos sem fio atingir o nível escolhido (mesmo com o ForgePC minimizado).
+              </p>
+            </div>
+            <ToggleSwitch
+              checked={batteryAlerts.enabled}
+              onChange={(enabled) => updateBatteryAlerts({ enabled })}
+              ariaLabel="Ativar notificações de bateria no Windows"
+            />
+          </div>
+
+          <div
+            className={`space-y-4 pt-4 border-t border-white/[0.06] transition-opacity ${
+              batteryAlerts.enabled ? "opacity-100" : "opacity-45 pointer-events-none"
+            }`}
+          >
+            {/* Threshold Selector */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[13px] font-medium text-zinc-100">
+                    Avisar quando a bateria baixar para
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    Dispara uma vez ao cruzar o limite enquanto o periférico não estiver carregando.
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-white/[0.07] border border-white/[0.12] text-sm font-mono-code font-semibold text-white tabular-nums">
+                  ≤ {batteryAlerts.lowThreshold}%
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  {BATTERY_THRESHOLD_PRESETS.map((pct) => {
+                    const active = batteryAlerts.lowThreshold === pct;
+                    return (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => updateBatteryAlerts({ lowThreshold: pct })}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-mono-code tabular-nums transition-colors cursor-pointer border ${
+                          active
+                            ? "bg-white text-black border-white font-bold"
+                            : "bg-white/[0.03] text-zinc-400 border-white/[0.08] hover:text-white hover:border-white/20"
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex-1 min-w-[160px] flex items-center gap-2.5">
+                  <span className="text-[10px] font-mono-code text-zinc-600 tabular-nums">
+                    {BATTERY_ALERT_MIN}%
+                  </span>
+                  <input
+                    type="range"
+                    min={BATTERY_ALERT_MIN}
+                    max={BATTERY_ALERT_MAX}
+                    step={1}
+                    value={batteryAlerts.lowThreshold}
+                    onChange={(e) =>
+                      updateBatteryAlerts({ lowThreshold: Number(e.target.value) })
+                    }
+                    aria-label="Porcentagem mínima para alerta de bateria baixa"
+                    className="flex-1 accent-white h-1.5 bg-white/10 rounded-lg cursor-pointer"
+                  />
+                  <span className="text-[10px] font-mono-code text-zinc-600 tabular-nums">
+                    {BATTERY_ALERT_MAX}%
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Peripherals selector */}
+            <div className="space-y-2">
+              <div className="text-[12px] font-medium text-zinc-300">
+                Periféricos monitorados
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    { kind: "mouse", label: "Mouse", icon: Mouse, info: batteries.mouse },
+                    { kind: "headset", label: "Headset", icon: Headphones, info: batteries.headset },
+                    { kind: "controller", label: "Controle", icon: Gamepad2, info: batteries.controller },
+                  ] as const
+                ).map(({ kind, label, icon: Icon, info }) => {
+                  const active = batteryAlerts[kind as PeripheralKind];
+                  const statusText = info
+                    ? info.connected
+                      ? `${info.deviceName} · ${info.percent}%${info.charging ? " ⚡" : ""}`
+                      : `${info.deviceName} · Off`
+                    : "Nenhum detectado";
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => updateBatteryAlerts({ [kind]: !active })}
+                      className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                        active
+                          ? "bg-white/[0.06] border-white/25 text-white"
+                          : "bg-[#0A0A0C] border-white/[0.07] text-zinc-500 hover:border-white/15"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Icon className={`w-4 h-4 shrink-0 ${active ? "text-white" : "text-zinc-600"}`} />
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-medium truncate">{label}</div>
+                          <div className="text-[10.5px] font-mono-code text-zinc-500 truncate" title={statusText}>
+                            {statusText}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                          active
+                            ? "bg-white border-white text-black"
+                            : "border-white/20 bg-transparent"
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3 stroke-[3]" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Extra toggles: Full Charge + Sound */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#0A0A0C] divide-y divide-white/[0.05]">
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <BatteryCharging className="w-4 h-4 text-zinc-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-zinc-200">
+                      Avisar quando atingir 100% (carga completa)
+                    </div>
+                    <div className="text-[11px] text-zinc-500">
+                      Notifica quando um periférico no cabo terminar de carregar.
+                    </div>
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={batteryAlerts.notifyFull}
+                  onChange={(notifyFull) => updateBatteryAlerts({ notifyFull })}
+                  ariaLabel="Avisar quando a bateria atingir 100%"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {batteryAlerts.sound ? (
+                    <Volume2 className="w-4 h-4 text-zinc-400 shrink-0" />
+                  ) : (
+                    <VolumeX className="w-4 h-4 text-zinc-500 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-zinc-200">
+                      Tocar som do Windows
+                    </div>
+                    <div className="text-[11px] text-zinc-500">
+                      Desative para receber apenas o banner silencioso.
+                    </div>
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={batteryAlerts.sound}
+                  onChange={(sound) => updateBatteryAlerts({ sound })}
+                  ariaLabel="Tocar som padrão do Windows nas notificações"
+                />
+              </div>
+            </div>
+
+            <div className="text-[11px] text-zinc-500">
+              Anti-spam automático: cada periférico avisa uma única vez e só volta a notificar depois de carregar ou subir +5% acima do limite.
+            </div>
+          </div>
+        </SpotlightCard>
+      </section>
 
       {/* Section: Interface */}
       <section className="space-y-3">

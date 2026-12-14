@@ -316,7 +316,7 @@ export function TweaksTab({
                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-[10px] font-mono-code text-zinc-300">
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      paused ? "bg-zinc-500" : "bg-white animate-pulse"
+                      paused ? "bg-zinc-500" : "bg-white shadow-[0_0_6px_rgba(255,255,255,0.7)]"
                     }`}
                   />
                   {paused ? "PAUSADO" : "AO VIVO"}
@@ -360,8 +360,8 @@ export function TweaksTab({
             </div>
             <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
               <div
-                className="h-full rounded-full bg-white transition-[width] duration-700 ease-out"
-                style={{ width: `${ramPct}%` }}
+                className="h-full w-full origin-left rounded-full bg-white transition-transform duration-300 ease-out will-change-transform"
+                style={{ transform: `scaleX(${Math.min(100, Math.max(0, ramPct)) / 100})` }}
               />
             </div>
             <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-500 tabular-nums">
@@ -395,8 +395,8 @@ export function TweaksTab({
             </div>
             <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
               <div
-                className="h-full rounded-full bg-white/90 transition-[width] duration-700 ease-out"
-                style={{ width: `${cpuPct}%` }}
+                className="h-full w-full origin-left rounded-full bg-white/90 transition-transform duration-300 ease-out will-change-transform"
+                style={{ transform: `scaleX(${Math.min(100, Math.max(0, cpuPct)) / 100})` }}
               />
             </div>
             <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-500 gap-2">
@@ -436,8 +436,8 @@ export function TweaksTab({
             </div>
             <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
               <div
-                className="h-full rounded-full bg-white/90 transition-[width] duration-700 ease-out"
-                style={{ width: `${gpuPct ?? 0}%` }}
+                className="h-full w-full origin-left rounded-full bg-white/90 transition-transform duration-300 ease-out will-change-transform"
+                style={{ transform: `scaleX(${Math.min(100, Math.max(0, gpuPct ?? 0)) / 100})` }}
               />
             </div>
             <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-500 tabular-nums">

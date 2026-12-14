@@ -39,6 +39,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | Arquivo | Responsabilidade |
 | :--- | :--- |
 | `src/lib/tauriBridge.ts` | **Camada única de comunicação com o Rust.** Encapsula todos os `invoke(...)`, `listen(...)` e diálogos nativos, com mocks de preview quando rodando fora do Tauri (browser dev). |
+| `src/lib/batteryAlerts.ts` | Regras de notificação de bateria dos periféricos (mouse/headset/controle): normalização de configuração, gatilhos de bateria baixa e 100%, e histerese anti-spam (+5%). |
 | `src/lib/treemap.ts` | Motor de layout **Squarified Treemap Aninhado** (algoritmo Bruls-Huizing-van Wijk) usado na aba Armazenamento, além de formatadores (`formatBytes`, `formatCompactCount`, `formatTimestamp`) e paletas visuais (`classic`, `category`, `mono`). |
 
 ### `src/data/` — Catálogos e Presets Estáticos
@@ -70,7 +71,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `SkillsTab.tsx` | Aba **Skills de IA**: lista de skills instaladas/disponíveis com instalação via CLI/Git ou cópia de prompt pronto por agente. |
 | `TweaksTab.tsx` | Aba **Otimização**: criação de Ponto de Restauração, aplicação/reversão de tweaks do Windows, otimizador de RAM/Temp ao vivo, Gerenciador de Inicialização (Startup) e Benchmark/Aplicação de DNS. |
 | `UpdaterTab.tsx` | Aba **Drivers & Updates**: card de auto-atualização do ForgePC + sub-aba **Drivers & BIOS** (card de BIOS/UEFI/Secure Boot/TPM + lista de drivers pendentes NVIDIA/Windows Update + inventário de drivers instalados) + sub-aba **Aplicativos (Winget)**. |
-| `SettingsTab.tsx` | Aba **Configurações**: gerenciamento do plugin FiveM (`fivem_pack.zip`: baixar do GitHub, importar `.zip` local, remover), sincronização remota de `profile.json`, exportar/importar perfil e abrir pastas portáteis. |
+| `SettingsTab.tsx` | Aba **Configurações**: notificações nativas do Windows para bateria dos periféricos (nível mínimo, carga 100%, som, escolha por dispositivo e teste), ordem personalizável das abas (`TabOrderEditor.tsx`), gerenciamento do plugin FiveM (`fivem_pack.zip`) e caminhos portáteis. |
 
 ---
 
@@ -106,6 +107,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `dns_bench.rs` | Benchmark paralelo de latência DNS (Cloudflare, Google, Quad9, OpenDNS, AdGuard, NextDNS), leitura do DNS ativo e aplicação/reset para DHCP via `netsh`/PowerShell. |
 | `startup_manager.rs` | Lista e ativa/desativa programas na inicialização do Windows (Registro HKCU/HKLM `Run` e `StartupApproved`). |
 | `start_menu.rs` | Registra atalho do ForgePC no Menu Iniciar para aparecer na busca do Windows e obtém o primeiro nome do usuário logado. |
+| `win_notify.rs` | Notificações nativas do Windows (WinRT Toast): registra o AUMID `com.forgepc.hub` no registro do usuário com o ícone do ForgePC e dispara toasts via PowerShell oculto (`CREATE_NO_WINDOW`). |
 | `fivem_mods.rs` | Instalação/remoção dos pacotes gráficos KS (IKSI/IKSM) e mod de som no FiveM/GTA V com backup/restauração automática do áudio original. |
 | `fivem_reshade.rs` | Status, instalação, remoção, configuração de teclas/preset do ReShade no FiveM e limpeza de cache do FiveM. |
 | `medal_config.rs` | Configurador do Medal.tv: localiza `medal-<userId>.db`, converte as chaves do Medal em `MedalConfig` (chave ausente = padrão do Medal), calcula só as chaves alteradas, fecha/reabre o Medal, faz backup com a API de backup do SQLite e restaura. Testes em banco em memória (`cargo test --lib medal_config`). |

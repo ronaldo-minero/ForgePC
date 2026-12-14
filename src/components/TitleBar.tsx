@@ -15,12 +15,11 @@ import {
   Zap,
 } from "lucide-react";
 import { isTauriEnv, relaunchAsAdmin } from "../lib/tauriBridge";
-import type { MouseBatteryInfo, PeripheralBatteries, PortablePaths } from "../types";
+import type { MouseBatteryInfo, PeripheralBatteries } from "../types";
 
 interface TitleBarProps {
   isAdmin: boolean;
   appVersion: string;
-  portablePaths: PortablePaths | null;
   activeTaskLabel: string | null;
   batteries: PeripheralBatteries;
   onRefreshBatteries?: () => void;
@@ -48,7 +47,7 @@ export function TitleBar({
     if (info.charging) return <BatteryCharging className="w-3.5 h-3.5 text-white" />;
     if (info.percent >= 70) return <BatteryFull className="w-3.5 h-3.5 text-zinc-200" />;
     if (info.percent >= 25) return <BatteryMedium className="w-3.5 h-3.5 text-zinc-300" />;
-    return <BatteryLow className="w-3.5 h-3.5 text-white animate-pulse" />;
+    return <BatteryLow className="w-3.5 h-3.5 text-white" />;
   };
 
   const renderPeripheralPill = (

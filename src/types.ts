@@ -135,6 +135,23 @@ export interface CustomFileTask {
   fileContent?: string | null;
 }
 
+export interface BatteryAlertSettings {
+  /** Ativa ou desativa notificações do Windows para bateria de periféricos. */
+  enabled: boolean;
+  /** Porcentagem mínima (5–50) para disparar o alerta de bateria baixa. */
+  lowThreshold: number;
+  /** Notificar quando algum periférico carregando atingir 100%. */
+  notifyFull: boolean;
+  /** Tocar som padrão de notificação do Windows. */
+  sound: boolean;
+  /** Monitorar mouse sem fio. */
+  mouse: boolean;
+  /** Monitorar headset sem fio. */
+  headset: boolean;
+  /** Monitorar controle sem fio. */
+  controller: boolean;
+}
+
 export interface UserProfile {
   version: number;
   remoteSyncUrl?: string | null;
@@ -148,6 +165,8 @@ export interface UserProfile {
   lastFullIntroDate?: string | null;
   /** Preset portátil do Medal.tv (restaurado depois de formatar). */
   medalPreset?: MedalConfig | null;
+  /** Configurações de notificação do Windows para bateria de periféricos. */
+  batteryAlerts?: BatteryAlertSettings | null;
   apps: AppItem[];
   games: GameGuide[];
   customFiles: CustomFileTask[];

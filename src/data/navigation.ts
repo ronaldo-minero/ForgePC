@@ -56,8 +56,8 @@ export const TAB_META: Record<TabId, { label: string; hint: string; keywords: st
   },
   settings: {
     label: "Configurações",
-    hint: "Ordem das abas, plugin FiveM e pastas do ForgePC",
-    keywords: "configuracoes settings ordem abas barra lateral sidebar reorganizar plugin perfil pasta portatil",
+    hint: "Notificações de bateria, ordem das abas, plugin FiveM e pastas",
+    keywords: "configuracoes settings notificacao bateria alerta mouse headset controle ordem abas barra lateral sidebar reorganizar plugin perfil pasta portatil",
   },
 };
 

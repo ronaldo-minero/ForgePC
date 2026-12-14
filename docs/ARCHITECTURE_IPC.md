@@ -46,9 +46,9 @@ Windows OS (Win32 FFI / PowerShell CIM / WUA COM / Winget / HTTP APIs)
 Todos registrados em `src-tauri/src/lib.rs`:
 
 ### Sistema, Perfil & Hardware
-- `get_app_version`, `get_windows_username`, `get_portable_paths`
-- `load_profile_json`, `save_profile_json`, `fetch_remote_profile`, `export_profile_to_file`, `read_text_file`
-- `get_hardware_info`, `get_mouse_battery`, `get_peripheral_batteries`
+- `get_app_version`, `get_windows_username`, `get_portable_paths`, `send_windows_notification`
+- `load_profile_json`, `save_profile_json`, `read_text_file`
+- `get_hardware_info`, `get_peripheral_batteries`
 - `relaunch_as_admin`, `open_folder`, `check_path_exists`
 
 ### Armazenamento (SpaceSniffer) — `storage_scanner.rs`

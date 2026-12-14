@@ -150,6 +150,33 @@ pub struct CustomFileTask {
     pub file_content: Option<String>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_battery_low_threshold() -> u8 {
+    20
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatteryAlertSettings {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_battery_low_threshold")]
+    pub low_threshold: u8,
+    #[serde(default)]
+    pub notify_full: bool,
+    #[serde(default = "default_true")]
+    pub sound: bool,
+    #[serde(default = "default_true")]
+    pub mouse: bool,
+    #[serde(default = "default_true")]
+    pub headset: bool,
+    #[serde(default = "default_true")]
+    pub controller: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserProfile {
@@ -162,12 +189,18 @@ pub struct UserProfile {
     /// Última aba aberta (restaurada na próxima abertura).
     #[serde(default)]
     pub last_tab: Option<String>,
+    /// Ordem das abas na barra lateral (Configurações → Interface).
+    #[serde(default)]
+    pub tab_order: Option<Vec<String>>,
     /// Data local (AAAA-MM-DD) da última abertura com a animação completa.
     #[serde(default)]
     pub last_full_intro_date: Option<String>,
     /// Preset portátil do Medal.tv (restaurado depois de formatar).
     #[serde(default)]
     pub medal_preset: Option<MedalConfig>,
+    /// Configurações de notificação do Windows para bateria de periféricos.
+    #[serde(default)]
+    pub battery_alerts: Option<BatteryAlertSettings>,
     pub apps: Vec<AppItem>,
     pub games: Vec<GameGuide>,
     pub custom_files: Vec<CustomFileTask>,

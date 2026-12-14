@@ -16,12 +16,12 @@ mod start_menu;
 mod startup_manager;
 mod storage_scanner;
 mod system_ops;
+mod win_notify;
 
 use models::{
     ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, DriverBiosScanReport,
     FivemCacheStatus, FivemGraphicsStatus, FivemKeybindsStatus, FivemPluginStatus, GameModAction,
     HardwareInfo, KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MedalConfig, MedalStatus,
-    MouseBatteryInfo,
     PeripheralBatteries, PortablePaths, RamCleanResult, ReShadeConfig, ReShadeStatus,
     SelfUpdateInfo, StartupItem, StorageDeleteResult, StorageDriveInfo, StorageSubtreeResponse,
     TaskResult, UserProfile, ValorantDisplayStatus, WingetUpgradeItem,
@@ -83,11 +83,23 @@ fn get_windows_username() -> String {
 }
 
 #[tauri::command]
-async fn get_mouse_battery() -> Option<MouseBatteryInfo> {
-    tokio::task::spawn_blocking(mouse_battery::get_mouse_battery)
-        .await
-        .ok()
-        .flatten()
+async fn send_windows_notification(
+    app: AppHandle,
+    title: String,
+    body: String,
+    silent: Option<bool>,
+    tag: Option<String>,
+) -> TaskResult {
+    let is_silent = silent.unwrap_or(false);
+    tokio::task::spawn_blocking(move || {
+        win_notify::send_windows_notification(&app, &title, &body, is_silent, tag.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
 }
 
 #[tauri::command]
@@ -133,35 +145,6 @@ fn save_profile_json(profile_json: String) -> Result<String, String> {
     fs::write(&paths.profile_path, profile_json)
         .map_err(|e| format!("Erro ao salvar profile.json: {}", e))?;
     Ok(paths.profile_path)
-}
-
-#[tauri::command]
-async fn fetch_remote_profile(url: String) -> Result<String, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("ForgePC/1.0")
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client
-        .get(url.trim())
-        .send()
-        .await
-        .map_err(|e| format!("Erro ao baixar perfil remoto: {}", e))?;
-    if !resp.status().is_success() {
-        return Err(format!("Servidor retornou HTTP {}", resp.status()));
-    }
-    let body = resp.text().await.map_err(|e| e.to_string())?;
-    // Validate structure
-    let _: UserProfile = serde_json::from_str(&body)
-        .map_err(|e| format!("O link não contém um profile.json válido do ForgePC: {}", e))?;
-    let paths = system_ops::get_portable_paths()?;
-    fs::write(&paths.profile_path, &body).map_err(|e| e.to_string())?;
-    Ok(body)
-}
-
-#[tauri::command]
-fn export_profile_to_file(dest_path: String, profile_json: String) -> Result<(), String> {
-    fs::write(&dest_path, profile_json)
-        .map_err(|e| format!("Erro ao exportar perfil: {}", e))
 }
 
 #[tauri::command]
@@ -850,6 +833,7 @@ pub fn run() {
             device_watcher::start_device_watcher(handle);
             std::thread::spawn(|| {
                 start_menu::ensure_windows_search_registration();
+                win_notify::ensure_aumid_registered();
             });
             Ok(())
         })
@@ -865,14 +849,12 @@ pub fn run() {
             apply_self_update,
             take_post_update_version,
             get_windows_username,
-            get_mouse_battery,
+            send_windows_notification,
             get_peripheral_batteries,
             get_hardware_info,
             get_portable_paths,
             load_profile_json,
             save_profile_json,
-            fetch_remote_profile,
-            export_profile_to_file,
             read_text_file,
             relaunch_as_admin,
             open_folder,
