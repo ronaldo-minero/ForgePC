@@ -1,4 +1,4 @@
-import type { TweakDefinition, UserProfile } from "../types";
+import type { MedalConfig, TweakDefinition, UserProfile } from "../types";
 import { VENCORD_SETTINGS_JSON } from "./vencordConfig";
 
 export const APP_CATEGORIES = [
@@ -122,10 +122,68 @@ export const TWEAKS_CATALOG: TweakDefinition[] = [
   },
 ];
 
+/**
+ * Preset padrão do Medal.tv (config do Ronaldo, exportada do Medal em 15/12/2026).
+ * Vem em "Carregar meu preset" já na primeira abertura; nada é aplicado sem clicar em Aplicar.
+ * clipFolder vazio = pasta padrão do Medal (Vídeos\Medal do usuário), para funcionar em qualquer PC.
+ * Se o microfone não estiver conectado, o painel avisa "(não conectado)" antes de aplicar.
+ */
+export const MEDAL_DEFAULT_PRESET: MedalConfig = {
+  clipKey: "END",
+  clipSeconds: 120,
+  bookmarkKey: "F8",
+  screenshotKey: "",
+  pushToTalkKey: "",
+  multipleAudioTracks: true,
+  audioMode: "splitByProcess",
+  splitSources: [
+    { id: "game-audio", enabled: true, volume: 100 },
+    { id: "MedalEncoder.exe", enabled: true, volume: 100 },
+    { id: "Discord.exe", enabled: true, volume: 100 },
+    { id: "Spotify.exe", enabled: true, volume: 100 },
+  ],
+  allPcEnabled: true,
+  allPcVolume: 100,
+  outputDevices: ["Auto"],
+  gameAudioOnly: false,
+  micDevice: "Microfone (fifine Microphone)",
+  micEnabled: true,
+  micGain: 100,
+  monoMic: false,
+  noiseSuppression: true,
+  noiseGate: true,
+  noiseGateThreshold: -87,
+  pushToTalk: false,
+  discordRpc: false,
+  discordRpcSubgame: true,
+  recordingPreset: "high",
+  width: 1280,
+  height: 720,
+  targetFps: 60,
+  bitrate: 10,
+  codec: "H265",
+  fpsMode: "VFR",
+  encoder: "GPU",
+  clipFolder: "",
+  showOverlay: true,
+  showCursor: false,
+  globalSoundAlerts: true,
+  clipSavedSoundAlerts: true,
+  allowNotificationPopups: true,
+  icymiEnabled: false,
+  launchAutomatically: true,
+  startMinimized: false,
+  quitOnClose: false,
+  freeUpSpace: false,
+  streamerMode: false,
+  defaultPrivacy: "Public",
+};
+
 export const DEFAULT_PROFILE: UserProfile = {
   version: 7,
   remoteSyncUrl: "",
   appliedTweaks: [],
+  medalPreset: MEDAL_DEFAULT_PRESET,
   apps: [
     // ── JOGOS & LAUNCHERS ──
     {

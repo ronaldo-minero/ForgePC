@@ -389,7 +389,8 @@ export default function App() {
             Array.isArray(parsed.apps) &&
             Array.isArray(parsed.games)
           ) {
-            setProfile(parsed);
+            // Perfis salvos antes do preset padrão do Medal existir também ganham o preset
+            setProfile({ ...parsed, medalPreset: parsed.medalPreset ?? DEFAULT_PROFILE.medalPreset });
           } else {
             // Upgrade old v1 starter profile cleanly to personalized v2 catalog
             await saveProfileJson(JSON.stringify(DEFAULT_PROFILE, null, 2));
