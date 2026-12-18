@@ -92,7 +92,7 @@ export async function subscribePluginDownloadProgress(
 }
 
 export async function getAppVersion(): Promise<string> {
-  if (!isTauriEnv()) return "v1.2.5";
+  if (!isTauriEnv()) return "v1.3.0";
   return invoke<string>("get_app_version");
 }
 
