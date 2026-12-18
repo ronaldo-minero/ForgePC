@@ -30,7 +30,7 @@ import { StorageTab } from "./components/StorageTab";
 import { TitleBar } from "./components/TitleBar";
 import { TweaksTab } from "./components/TweaksTab";
 import { UpdaterTab } from "./components/UpdaterTab";
-import { DEFAULT_PROFILE, TWEAKS_CATALOG } from "./data/defaultProfile";
+import { DEFAULT_PROFILE } from "./data/defaultProfile";
 import { TAB_META, isTabId, normalizeTabOrder } from "./data/navigation";
 import { TabOrderContext } from "./components/TabEyebrow";
 import {
@@ -561,10 +561,8 @@ export default function App() {
     }
   };
 
-  const handleApplyAllSafeTweaks = async () => {
-    const safeList = TWEAKS_CATALOG.filter(
-      (t) => t.risk === "Seguro" && (!t.needsAdmin || hardware?.isAdmin)
-    );
+  const handleApplyAllSafeTweaks = async (safeList: TweakDefinition[]) => {
+    if (safeList.length === 0) return;
     setIsBusy(true);
     let okCount = 0;
     try {
@@ -581,7 +579,7 @@ export default function App() {
           }));
         }
       }
-      pushToast("success", `${okCount}/${safeList.length} otimizações seguras aplicadas!`);
+      pushToast("success", `${okCount}/${safeList.length} ajustes recomendados aplicados!`);
     } finally {
       setIsBusy(false);
       setActiveTaskLabel(null);

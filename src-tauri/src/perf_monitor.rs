@@ -668,7 +668,7 @@ fn call_nt_memory_list_command(cmd: u32) -> i32 {
     }
 }
 
-fn dir_size_and_clean(dir: &std::path::Path) -> (u64, usize) {
+pub fn dir_size_and_clean(dir: &std::path::Path) -> (u64, usize) {
     let mut freed_bytes: u64 = 0;
     let mut removed_count: usize = 0;
 
@@ -726,7 +726,6 @@ fn clean_safe_system_junk(app: &AppHandle, source: &str) -> (u64, usize) {
 
     targets.push(("%TEMP% (Usuário)", std::env::temp_dir()));
     targets.push(("Windows\\Temp", std::path::PathBuf::from(format!("{}\\Temp", win_dir))));
-    targets.push(("Windows\\Prefetch", std::path::PathBuf::from(format!("{}\\Prefetch", win_dir))));
     targets.push((
         "Windows Update Cache",
         std::path::PathBuf::from(format!("{}\\SoftwareDistribution\\Download", win_dir)),
@@ -773,6 +772,12 @@ fn clean_safe_system_junk(app: &AppHandle, source: &str) -> (u64, usize) {
 }
 
 pub fn optimize_ram_now(app: &AppHandle, clean_temp: bool) -> RamCleanResult {
+    optimize_ram_core(app, clean_temp, true)
+}
+
+/// `empty_working_sets = false` só devolve ao sistema a Standby List e as páginas modificadas
+/// (o que o ISLC faz): ideal em jogo, porque não tira da RAM as páginas ativas dos apps.
+pub fn optimize_ram_core(app: &AppHandle, clean_temp: bool, empty_working_sets: bool) -> RamCleanResult {
     let source = "Otimizador PC";
     let (before_pct, before_used_mb, total_mb, _) = read_ram_mb();
 
@@ -791,7 +796,7 @@ pub fn optimize_ram_now(app: &AppHandle, clean_temp: bool) -> RamCleanResult {
     let _ = enable_privilege("SeIncreaseQuotaPrivilege");
 
     // 1. Empty working sets across idle processes (cmd = 2)
-    let rc_ws = call_nt_memory_list_command(2);
+    let rc_ws = if empty_working_sets { call_nt_memory_list_command(2) } else { 0 };
     // 2. Flush modified page list (cmd = 3)
     let rc_mod = call_nt_memory_list_command(3);
     // 3. Purge standby list cache (cmd = 4)
@@ -811,7 +816,7 @@ pub fn optimize_ram_now(app: &AppHandle, clean_temp: bool) -> RamCleanResult {
             app,
             "info",
             source,
-            "Limpando Temp, Windows\\Temp, Prefetch, Windows Update Cache, CrashDumps, Shader Cache e DNS...",
+            "Limpando Temp, Windows\\Temp, Windows Update Cache, CrashDumps, Shader Cache e DNS...",
         );
         let (bytes, count) = clean_safe_system_junk(app, source);
         temp_freed_mb = ((bytes as f64 / 1_048_576.0) * 10.0).round() / 10.0;
@@ -823,7 +828,7 @@ pub fn optimize_ram_now(app: &AppHandle, clean_temp: bool) -> RamCleanResult {
     let (after_pct, after_used_mb, _, after_avail_mb) = read_ram_mb();
     let freed_mb = (before_used_mb - after_used_mb).max(0.0).round();
 
-    let nt_ok = rc_ws == 0 || rc_sb == 0 || rc_mod == 0;
+    let nt_ok = (empty_working_sets && rc_ws == 0) || rc_sb == 0 || rc_mod == 0;
     let message = if nt_ok {
         format!(
             "RAM: {:.1}% → {:.1}% ({:.0} MB livres){}",
@@ -837,7 +842,7 @@ pub fn optimize_ram_now(app: &AppHandle, clean_temp: bool) -> RamCleanResult {
             }
         )
     } else {
-        "Limpeza parcial: execute como Administrador para liberar Working Sets, Standby List e Prefetch completos.".to_string()
+        "Limpeza parcial: execute como Administrador para liberar Working Sets e Standby List.".to_string()
     };
 
     emit_log(app, if nt_ok { "success" } else { "warn" }, source, &message);

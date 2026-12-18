@@ -773,3 +773,38 @@ pub struct MedalStatus {
     pub backup_dir: Option<String>,
     pub error: Option<String>,
 }
+
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickStep {
+    pub label: String,
+    /// "ok" | "warn" | "skip"
+    pub status: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickModeResult {
+    pub ok: bool,
+    pub mode: String,
+    pub title: String,
+    pub steps: Vec<QuickStep>,
+    pub ram_before_percent: Option<f64>,
+    pub ram_after_percent: Option<f64>,
+    pub ram_freed_mb: f64,
+    pub disk_freed_mb: f64,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeavyProcess {
+    pub name: String,
+    pub count: u32,
+    pub mem_mb: f64,
+    pub cpu_percent: f64,
+    pub not_responding: bool,
+    pub protected: bool,
+}

@@ -16,6 +16,7 @@ import type {
   FivemPluginStatus,
   GameModAction,
   HardwareInfo,
+  HeavyProcess,
   KeybindEntry,
   KsGraphicStatus,
   LivePerfSnapshot,
@@ -24,6 +25,7 @@ import type {
   PeripheralBatteries,
   PluginDownloadProgress,
   PortablePaths,
+  QuickModeResult,
   RamCleanResult,
   ReShadeConfig,
   ReShadeStatus,
@@ -569,6 +571,49 @@ export async function optimizeRamNow(cleanTemp = false): Promise<RamCleanResult>
     };
   }
   return invoke<RamCleanResult>("optimize_ram_now", { cleanTemp });
+}
+
+export async function getTweaksState(): Promise<Record<string, boolean>> {
+  if (!isTauriEnv()) return {};
+  return invoke<Record<string, boolean>>("get_tweaks_state");
+}
+
+export async function runQuickMode(mode: "unfreeze" | "game" | "game-off" | "clean"): Promise<QuickModeResult> {
+  if (!isTauriEnv()) {
+    return {
+      ok: true,
+      mode,
+      title: "Preview",
+      steps: [
+        { label: "Liberar memória RAM (Working Sets + Standby List)", status: "ok", detail: "RAM em uso: 71.2% → 48.9% (3560 MB devolvidos ao sistema)." },
+        { label: "Arquivos temporários do usuário (%TEMP%)", status: "ok", detail: "412.0 MB liberados (1280 itens)." },
+        { label: "Renovar cache de DNS", status: "ok", detail: "Cache de DNS limpo." },
+        { label: "Verificar apps travados", status: "ok", detail: "Nenhum app travado (todos respondendo)." },
+      ],
+      ramBeforePercent: 71.2,
+      ramAfterPercent: 48.9,
+      ramFreedMb: 3560,
+      diskFreedMb: 412,
+      message: "[Preview] Modo rápido concluído.",
+    };
+  }
+  return invoke<QuickModeResult>("run_quick_mode", { mode });
+}
+
+export async function listHeavyProcesses(): Promise<HeavyProcess[]> {
+  if (!isTauriEnv()) {
+    return [
+      { name: "chrome", count: 14, memMb: 2140, cpuPercent: 6.2, notResponding: false, protected: false },
+      { name: "Discord", count: 6, memMb: 780, cpuPercent: 1.4, notResponding: false, protected: false },
+      { name: "explorer", count: 1, memMb: 210, cpuPercent: 0.3, notResponding: false, protected: true },
+    ];
+  }
+  return invoke<HeavyProcess[]>("list_heavy_processes");
+}
+
+export async function endProcessByName(name: string): Promise<TaskResult> {
+  if (!isTauriEnv()) return { ok: true, message: `[Preview] ${name} encerrado.` };
+  return invoke<TaskResult>("end_process_by_name", { name });
 }
 
 export async function listStartupItems(): Promise<StartupItem[]> {

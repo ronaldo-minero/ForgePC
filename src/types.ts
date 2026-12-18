@@ -406,14 +406,52 @@ export interface FivemKeybindsStatus {
   entries: KeybindEntry[];
 }
 
+export type TweakCategory = "Desempenho & Jogos" | "Rede & Latência" | "Interface" | "Privacidade" | "Debloat";
+
 export interface TweakDefinition {
   id: string;
   name: string;
-  category: "Desempenho & Jogos" | "Interface" | "Privacidade" | "Debloat";
+  category: TweakCategory;
   risk: "Seguro" | "Avançado";
   needsAdmin: boolean;
+  /** O que o ajuste faz, em uma frase. */
   description: string;
   reversible: boolean;
+  /** Efeito esperado no uso real. */
+  impact: "Alto" | "Médio" | "Baixo" | "Visual";
+  /** Lista exata do que muda no Windows (chaves, serviços, planos). */
+  changes: string[];
+  /** Quando o efeito só aparece depois de reiniciar o PC. */
+  needsReboot?: boolean;
+  /** Entra no botão "Aplicar recomendados". */
+  recommended?: boolean;
+}
+
+export interface QuickStep {
+  label: string;
+  status: "ok" | "warn" | "skip";
+  detail: string;
+}
+
+export interface QuickModeResult {
+  ok: boolean;
+  mode: string;
+  title: string;
+  steps: QuickStep[];
+  ramBeforePercent: number | null;
+  ramAfterPercent: number | null;
+  ramFreedMb: number;
+  diskFreedMb: number;
+  message: string;
+}
+
+export interface HeavyProcess {
+  name: string;
+  count: number;
+  memMb: number;
+  cpuPercent: number;
+  notResponding: boolean;
+  protected: boolean;
 }
 
 // ============================================================

@@ -1,9 +1,17 @@
 import {
   Activity,
-  Check,
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  CircleMinus,
   Cpu,
+  Eraser,
+  Gamepad2,
   Gauge,
   Globe,
+  Info,
+  ListChecks,
+  Lock,
   MemoryStick,
   Monitor,
   Pause,
@@ -11,33 +19,40 @@ import {
   Power,
   RefreshCw,
   RotateCcw,
+  Rocket,
   Search,
   Shield,
   ShieldAlert,
   SlidersHorizontal,
-  Trash2,
+  TriangleAlert,
+  WandSparkles,
+  X,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TWEAKS_CATALOG } from "../data/defaultProfile";
 import {
   applyDnsServers,
+  endProcessByName,
   getActiveDns,
   getLivePerfSnapshot,
-  subscribePerfStream,
+  getTweaksState,
+  listHeavyProcesses,
   listStartupItems,
-  optimizeRamNow,
   relaunchAsAdmin,
   resetDnsDhcp,
   runDnsBenchmark,
+  runQuickMode,
+  subscribePerfStream,
   toggleStartupItem,
 } from "../lib/tauriBridge";
 import type {
   ActiveDnsInfo,
   DnsBenchResult,
   HardwareInfo,
+  HeavyProcess,
   LivePerfSnapshot,
-  RamCleanResult,
+  QuickModeResult,
   StartupItem,
   TweakDefinition,
 } from "../types";
@@ -51,11 +66,12 @@ interface TweaksTabProps {
   isBusy: boolean;
   onRunTweak: (tweak: TweakDefinition, revert: boolean) => void;
   onCreateRestorePoint: () => void;
-  onApplyAllSafe: () => void;
+  onApplyAllSafe: (tweaks: TweakDefinition[]) => void;
   onNotify?: (kind: "success" | "error" | "info", text: string) => void;
 }
 
-type SubTabId = "tweaks" | "startup" | "dns";
+type SubTabId = "tweaks" | "processes" | "startup" | "dns";
+type QuickMode = "unfreeze" | "game" | "game-off" | "clean";
 
 /** Intervalo do monitor em tempo real (ms). */
 const PERF_STREAM_MS = 1000;
@@ -63,13 +79,97 @@ const PERF_STREAM_MS = 1000;
 const CATEGORIES = [
   "Todos",
   "Desempenho & Jogos",
+  "Rede & Latência",
   "Interface",
   "Privacidade",
   "Debloat",
 ] as const;
 
+const IMPACT_STYLE: Record<TweakDefinition["impact"], string> = {
+  Alto: "bg-white text-black border-white font-semibold",
+  Médio: "bg-white/[0.14] text-white border-white/25",
+  Baixo: "bg-transparent text-zinc-300 border-white/[0.18]",
+  Visual: "bg-transparent text-zinc-500 border-white/[0.1]",
+};
+
 function fmtGb(mb: number): string {
   return (mb / 1024).toFixed(1);
+}
+
+function fmtMb(mb: number): string {
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+}
+
+/** Barra + número de um recurso do monitor ao vivo. */
+function MetricCard({
+  icon: Icon,
+  label,
+  value,
+  pct,
+  left,
+  right,
+  active,
+  danger,
+  onClick,
+}: {
+  icon: typeof Cpu;
+  label: string;
+  value: string;
+  pct: number;
+  left: string;
+  right?: string;
+  active: boolean;
+  danger: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`text-left rounded-xl p-4 space-y-3 border transition-all cursor-pointer ${
+        active
+          ? "bg-white/[0.07] border-white/40"
+          : danger
+            ? "bg-[#0d0a0a] border-white/30 hover:border-white/50"
+            : "bg-[#070708] border-white/[0.09] hover:border-white/25"
+      }`}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-[10.5px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
+          <Icon className="w-3.5 h-3.5 text-zinc-400" />
+          {label}
+        </span>
+        <span className="text-xl font-semibold font-mono-code tracking-tight text-white tabular-nums">{value}</span>
+      </div>
+      <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+        <div
+          className={`h-full w-full origin-left rounded-full transition-transform duration-300 ease-out will-change-transform ${
+            danger ? "bg-white" : "bg-white/80"
+          }`}
+          style={{ transform: `scaleX(${Math.min(100, Math.max(0, pct)) / 100})` }}
+        />
+      </div>
+      <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-500 gap-2 tabular-nums">
+        <span className="truncate">{left}</span>
+        {right && <span className="text-zinc-300 shrink-0">{right}</span>}
+      </div>
+    </button>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-[10px] text-zinc-500 uppercase">{label}</div>
+      <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">{value}</div>
+    </div>
+  );
+}
+
+function StepIcon({ status }: { status: string }) {
+  if (status === "ok") return <CircleCheck className="w-4 h-4 text-white shrink-0 mt-0.5" />;
+  if (status === "warn") return <TriangleAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />;
+  return <CircleMinus className="w-4 h-4 text-zinc-600 shrink-0 mt-0.5" />;
 }
 
 export function TweaksTab({
@@ -84,13 +184,26 @@ export function TweaksTab({
 }: TweaksTabProps) {
   const [subTab, setSubTab] = useState<SubTabId>("tweaks");
   const [cat, setCat] = useState<string>("Todos");
+  const [expandedTweak, setExpandedTweak] = useState<string | null>(null);
 
-  // Live lightweight perf monitor state
+  // Estado REAL dos ajustes, lido do Windows (e não só o que o app "lembra").
+  const [sysState, setSysState] = useState<Record<string, boolean> | null>(null);
+
+  // Monitor leve em tempo real
   const [perf, setPerf] = useState<LivePerfSnapshot | null>(null);
   const [paused, setPaused] = useState(false);
   const [expandedMetric, setExpandedMetric] = useState<"ram" | "cpu" | "gpu" | null>(null);
-  const [cleaningRam, setCleaningRam] = useState(false);
-  const [lastClean, setLastClean] = useState<RamCleanResult | null>(null);
+
+  // Modos rápidos
+  const [quickRunning, setQuickRunning] = useState<QuickMode | null>(null);
+  const [quickResult, setQuickResult] = useState<QuickModeResult | null>(null);
+
+  // Processos pesados
+  const [procs, setProcs] = useState<HeavyProcess[]>([]);
+  const [procsLoaded, setProcsLoaded] = useState(false);
+  const [loadingProcs, setLoadingProcs] = useState(false);
+  const [procSort, setProcSort] = useState<"mem" | "cpu">("mem");
+  const [endingProc, setEndingProc] = useState<string | null>(null);
 
   // Startup manager state (#4)
   const [startupItems, setStartupItems] = useState<StartupItem[]>([]);
@@ -106,13 +219,42 @@ export function TweaksTab({
   const [applyingDnsId, setApplyingDnsId] = useState<string | null>(null);
 
   const appliedSet = new Set(appliedTweaks);
+  const isApplied = (t: TweakDefinition): boolean =>
+    sysState && t.id in sysState ? sysState[t.id] : appliedSet.has(t.id);
+
   const visibleTweaks = TWEAKS_CATALOG.filter((t) => cat === "Todos" || t.category === cat);
+  const trackedTweaks = TWEAKS_CATALOG.filter((t) => t.id !== "debloat-apps");
+  const activeTweakCount = trackedTweaks.filter(isApplied).length;
+  const pendingRecommended = TWEAKS_CATALOG.filter(
+    (t) => t.recommended && !isApplied(t) && (!t.needsAdmin || isAdmin)
+  );
+  const recommendedNeedAdmin = TWEAKS_CATALOG.filter(
+    (t) => t.recommended && !isApplied(t) && t.needsAdmin && !isAdmin
+  ).length;
+
+  const refreshTweakState = useCallback(async () => {
+    try {
+      setSysState(await getTweaksState());
+    } catch {
+      // mantém o último estado conhecido
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshTweakState();
+  }, [refreshTweakState]);
+
+  // Depois de aplicar/reverter algo (isBusy volta a false), relê o estado real do Windows.
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !isBusy) void refreshTweakState();
+    wasBusy.current = isBusy;
+  }, [isBusy, refreshTweakState]);
 
   const pollPerf = useCallback(async () => {
     if (document.visibilityState !== "visible") return;
     try {
-      const snap = await getLivePerfSnapshot();
-      setPerf(snap);
+      setPerf(await getLivePerfSnapshot());
     } catch {
       // ignore transient read error
     }
@@ -172,27 +314,6 @@ export function TweaksTab({
       // ignore
     }
   }, []);
-
-  useEffect(() => {
-    if (subTab === "startup" && !startupLoaded) {
-      loadStartup();
-    }
-    if (subTab === "dns" && !activeDns) {
-      loadActiveDns();
-    }
-  }, [subTab, startupLoaded, activeDns, loadStartup, loadActiveDns]);
-
-  const handleOptimizeRam = async (cleanTemp: boolean) => {
-    setCleaningRam(true);
-    try {
-      const res = await optimizeRamNow(cleanTemp);
-      setLastClean(res);
-      onNotify?.(res.ok ? "success" : "error", res.message);
-      await pollPerf();
-    } finally {
-      setCleaningRam(false);
-    }
-  };
 
   const handleToggleStartup = async (item: StartupItem) => {
     setTogglingStartupId(item.id);
@@ -265,9 +386,122 @@ export function TweaksTab({
     30
   );
 
+  const loadProcesses = useCallback(async () => {
+    setLoadingProcs(true);
+    try {
+      setProcs(await listHeavyProcesses());
+      setProcsLoaded(true);
+    } catch (e) {
+      onNotify?.("error", `Erro ao listar processos: ${String(e)}`);
+    } finally {
+      setLoadingProcs(false);
+    }
+  }, [onNotify]);
+
+  useEffect(() => {
+    if (subTab === "processes" && !procsLoaded) void loadProcesses();
+    if (subTab === "startup" && !startupLoaded) void loadStartup();
+    if (subTab === "dns" && !activeDns) void loadActiveDns();
+  }, [subTab, procsLoaded, startupLoaded, activeDns, loadProcesses, loadStartup, loadActiveDns]);
+
+  const handleQuick = async (mode: QuickMode) => {
+    setQuickRunning(mode);
+    setQuickResult(null);
+    try {
+      const res = await runQuickMode(mode);
+      setQuickResult(res);
+      onNotify?.(res.ok ? "success" : "error", res.message);
+      await pollPerf();
+      void refreshTweakState();
+      if (procsLoaded) void loadProcesses();
+    } catch (e) {
+      onNotify?.("error", `Falha no modo rápido: ${String(e)}`);
+    } finally {
+      setQuickRunning(null);
+    }
+  };
+
+  const handleEndProcess = async (p: HeavyProcess) => {
+    setEndingProc(p.name);
+    try {
+      const res = await endProcessByName(p.name);
+      onNotify?.(res.ok ? "success" : "error", res.message);
+      await loadProcesses();
+      await pollPerf();
+    } finally {
+      setEndingProc(null);
+    }
+  };
+
+  const sortedProcs = useMemo(() => {
+    const list = [...procs];
+    list.sort((a, b) =>
+      a.notResponding !== b.notResponding
+        ? a.notResponding
+          ? -1
+          : 1
+        : procSort === "mem"
+          ? b.memMb - a.memMb
+          : b.cpuPercent - a.cpuPercent
+    );
+    return list;
+  }, [procs, procSort]);
+
   const ramPct = perf ? Math.min(100, Math.max(0, perf.ramPercent)) : 0;
   const cpuPct = perf ? Math.min(100, Math.max(0, perf.cpuPercent)) : 0;
   const gpuPct = perf?.gpuPercent != null ? Math.min(100, Math.max(0, perf.gpuPercent)) : null;
+  const underLoad = perf != null && (ramPct >= 85 || cpuPct >= 90);
+
+  const quickCards: {
+    id: "unfreeze" | "game" | "clean";
+    icon: typeof Rocket;
+    title: string;
+    tagline: string;
+    does: string[];
+    note?: string;
+    primary?: boolean;
+  }[] = [
+    {
+      id: "unfreeze",
+      icon: Rocket,
+      title: "Destravar PC",
+      tagline: "PC lento ou travando? Um clique.",
+      does: [
+        "Esvazia a RAM: Working Sets e Standby List",
+        "Apaga temporários, cache do Windows Update e relatórios de erro",
+        "Renova o cache de DNS",
+        "Avisa se algum app está travado",
+      ],
+      note: "Não fecha nenhum programa seu.",
+      primary: true,
+    },
+    {
+      id: "game",
+      icon: Gamepad2,
+      title: "Modo Jogo",
+      tagline: "Antes de abrir o jogo.",
+      does: [
+        "Plano de energia Alto Desempenho",
+        "Libera só o cache de RAM (não tira apps abertos da memória)",
+        "Liga o Modo de Jogo do Windows",
+        "Renova o cache de DNS",
+      ],
+      note: "Sair do modo volta ao plano Equilibrado.",
+    },
+    {
+      id: "clean",
+      icon: Eraser,
+      title: "Limpeza profunda",
+      tagline: "Libera espaço em disco.",
+      does: [
+        "Tudo da limpeza padrão",
+        "Cache de Chrome, Edge e Brave (só cache, nunca senhas ou histórico)",
+        "Caches de shaders DirectX, NVIDIA e AMD",
+        "Cache da Otimização de Entrega",
+      ],
+      note: "Ao abrir um jogo depois, os shaders são recriados: pode haver stutter só na primeira vez.",
+    },
+  ];
 
   return (
     <div className="space-y-6 pb-10 animate-view-enter">
@@ -275,340 +509,30 @@ export function TweaksTab({
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div className="space-y-1">
           <TabEyebrow tab="tweaks" />
-          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
-            Otimização do PC & Memória RAM
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">Otimização do PC</h1>
           <p className="text-[13px] text-zinc-400">
-            Otimizador de RAM, monitor leve, gerenciador de inicialização e benchmark rápido de DNS.
+            Modos de 1 clique para destravar ou preparar o PC, e ajustes do Windows com a lista exata do que muda.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onCreateRestorePoint}
-            disabled={isBusy}
-            className="btn-mono-secondary flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
-          >
-            <Shield className="w-3.5 h-3.5" />
-            Ponto de Restauração
-          </button>
-          <button
-            onClick={onApplyAllSafe}
-            disabled={isBusy}
-            className="btn-mono-primary flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs cursor-pointer disabled:opacity-40"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            Aplicar Seguros
-          </button>
-        </div>
+        <button
+          onClick={onCreateRestorePoint}
+          disabled={isBusy}
+          className="btn-mono-secondary flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
+          title="Cria um ponto de restauração do Windows antes de mexer nos ajustes"
+        >
+          <Shield className="w-3.5 h-3.5" />
+          Criar ponto de restauração
+        </button>
       </div>
-
-      {/* LIVE ULTRA-LIGHTWEIGHT RAM CLEANER + CPU/GPU MONITOR */}
-      <SpotlightCard className="rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3.5">
-          <div className="flex items-center gap-2.5">
-            <Activity className="w-4 h-4 text-white" />
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-white">
-                  Otimização na Hora & Monitor Leve
-                </h2>
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-[10px] font-mono-code text-zinc-300">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      paused ? "bg-zinc-500" : "bg-white shadow-[0_0_6px_rgba(255,255,255,0.7)]"
-                    }`}
-                  />
-                  {paused ? "PAUSADO" : "AO VIVO"}
-                </span>
-              </div>
-              <p className="text-[11.5px] text-zinc-500">
-                Atualiza em tempo real (1 leitura por segundo) direto da API do Windows/NVAPI, sem processos externos. Desliga ao sair desta aba ou minimizar.
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={() => setPaused((p) => !p)}
-            className="btn-mono-secondary flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer"
-          >
-            {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
-            {paused ? "Retomar" : "Pausar"}
-          </button>
-        </div>
-
-        {/* 3 Real-Time Telemetry Cards: RAM / CPU / GPU (Click any card for detailed live metrics) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {/* RAM */}
-          <button
-            type="button"
-            onClick={() => setExpandedMetric((cur) => (cur === "ram" ? null : "ram"))}
-            className={`text-left rounded-xl p-4 space-y-3 border transition-all cursor-pointer ${
-              expandedMetric === "ram"
-                ? "bg-white/[0.07] border-white/40"
-                : "bg-[#070708] border-white/[0.09] hover:border-white/25"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[10.5px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
-                <MemoryStick className="w-3.5 h-3.5 text-zinc-400" />
-                MEMÓRIA RAM
-              </span>
-              <span className="text-xl font-semibold font-mono-code tracking-tight text-white tabular-nums">
-                {perf ? `${ramPct.toFixed(1)}%` : "--"}
-              </span>
-            </div>
-            <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-              <div
-                className="h-full w-full origin-left rounded-full bg-white transition-transform duration-300 ease-out will-change-transform"
-                style={{ transform: `scaleX(${Math.min(100, Math.max(0, ramPct)) / 100})` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-500 tabular-nums">
-              <span>
-                {perf ? `${fmtGb(perf.ramUsedMb)} / ${fmtGb(perf.ramTotalMb)} GB` : "Lendo..."}
-              </span>
-              <span className="text-zinc-300">
-                {perf ? `${fmtGb(perf.ramAvailableMb)} GB livres` : ""}
-              </span>
-            </div>
-          </button>
-
-          {/* CPU */}
-          <button
-            type="button"
-            onClick={() => setExpandedMetric((cur) => (cur === "cpu" ? null : "cpu"))}
-            className={`text-left rounded-xl p-4 space-y-3 border transition-all cursor-pointer ${
-              expandedMetric === "cpu"
-                ? "bg-white/[0.07] border-white/40"
-                : "bg-[#070708] border-white/[0.09] hover:border-white/25"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[10.5px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5 text-zinc-400" />
-                PROCESSADOR (CPU)
-              </span>
-              <span className="text-xl font-semibold font-mono-code tracking-tight text-white tabular-nums">
-                {perf ? `${cpuPct.toFixed(1)}%` : "--"}
-              </span>
-            </div>
-            <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-              <div
-                className="h-full w-full origin-left rounded-full bg-white/90 transition-transform duration-300 ease-out will-change-transform"
-                style={{ transform: `scaleX(${Math.min(100, Math.max(0, cpuPct)) / 100})` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-500 gap-2">
-              <span className="truncate">
-                {hardware
-                  ? hardware.cpuName.replace(/\(R\)|\(TM\)|Processor/gi, "").trim()
-                  : "CPU Local"}
-              </span>
-              <span className="text-zinc-300 shrink-0 tabular-nums">
-                {perf?.cpuTempC != null
-                  ? `${perf.cpuTempC.toFixed(0)}°C`
-                  : perf?.cpuFreqMhz
-                    ? `${(perf.cpuFreqMhz / 1000).toFixed(2)} GHz`
-                    : ""}
-              </span>
-            </div>
-          </button>
-
-          {/* GPU */}
-          <button
-            type="button"
-            onClick={() => setExpandedMetric((cur) => (cur === "gpu" ? null : "gpu"))}
-            className={`text-left rounded-xl p-4 space-y-3 border transition-all cursor-pointer ${
-              expandedMetric === "gpu"
-                ? "bg-white/[0.07] border-white/40"
-                : "bg-[#070708] border-white/[0.09] hover:border-white/25"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[10.5px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
-                <Monitor className="w-3.5 h-3.5 text-zinc-400" />
-                PLACA DE VÍDEO (GPU)
-              </span>
-              <span className="text-xl font-semibold font-mono-code tracking-tight text-white tabular-nums">
-                {gpuPct !== null ? `${gpuPct}%` : "N/A"}
-              </span>
-            </div>
-            <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-              <div
-                className="h-full w-full origin-left rounded-full bg-white/90 transition-transform duration-300 ease-out will-change-transform"
-                style={{ transform: `scaleX(${Math.min(100, Math.max(0, gpuPct ?? 0)) / 100})` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-500 tabular-nums">
-              <span>
-                {perf?.vramUsedMb != null && perf?.vramTotalMb != null
-                  ? `VRAM ${fmtGb(perf.vramUsedMb)} / ${fmtGb(perf.vramTotalMb)} GB`
-                  : hardware?.gpus?.[0]?.name ?? "NVIDIA NVAPI"}
-              </span>
-              {perf?.gpuTempC != null && <span className="text-zinc-300">{perf.gpuTempC}°C</span>}
-            </div>
-          </button>
-        </div>
-
-        {/* Expanded Live Metrics Detail Strip when a card is clicked */}
-        {expandedMetric && perf && (
-          <div className="rounded-xl bg-[#050506] border border-white/[0.1] p-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs font-mono-code animate-view-enter">
-            {expandedMetric === "cpu" && (
-              <>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Temperatura CPU</div>
-                  <div className="text-sm text-white font-semibold mt-0.5">
-                    {perf.cpuTempC != null ? `${perf.cpuTempC.toFixed(0)}°C` : "N/D (ACPI)"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Clock Atual</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {perf.cpuFreqMhz ? `${(perf.cpuFreqMhz / 1000).toFixed(2)} GHz` : "--"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Processos</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {perf.processCount}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Threads</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {perf.threadCount}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Tempo Ligado</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {Math.floor(perf.uptimeSecs / 3600)}h {Math.floor((perf.uptimeSecs % 3600) / 60)}m
-                  </div>
-                </div>
-              </>
-            )}
-
-            {expandedMetric === "ram" && (
-              <>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Em Uso</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {fmtGb(perf.ramUsedMb)} GB ({perf.ramPercent.toFixed(1)}%)
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Disponível</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {fmtGb(perf.ramAvailableMb)} GB
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Cache Sistema</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {fmtGb(perf.ramCacheMb)} GB
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Commit Usado</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {fmtGb(perf.ramCommitUsedMb)} / {fmtGb(perf.ramCommitLimitMb)} GB
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Total Físico</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {fmtGb(perf.ramTotalMb)} GB
-                  </div>
-                </div>
-              </>
-            )}
-
-            {expandedMetric === "gpu" && (
-              <>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Temperatura GPU</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {perf.gpuTempC != null ? `${perf.gpuTempC}°C` : "--"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Clock GPU</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {perf.gpuCoreMhz ? `${perf.gpuCoreMhz} MHz` : "--"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Clock VRAM</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {perf.gpuMemMhz ? `${perf.gpuMemMhz} MHz` : "--"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">Ventoinha</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {perf.gpuFanRpm != null ? `${perf.gpuFanRpm} RPM` : "--"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500 uppercase">VRAM</div>
-                  <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">
-                    {perf.vramUsedMb != null && perf.vramTotalMb != null
-                      ? `${fmtGb(perf.vramUsedMb)} / ${fmtGb(perf.vramTotalMb)} GB`
-                      : "--"}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* RAM Cleaner Action Row */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => handleOptimizeRam(false)}
-              disabled={cleaningRam}
-              className="btn-mono-primary flex items-center gap-2 px-4 py-2 rounded-xl text-xs cursor-pointer disabled:opacity-40"
-            >
-              <Zap className="w-3.5 h-3.5" />
-              {cleaningRam ? "Otimizando RAM..." : "Otimizar RAM Agora"}
-            </button>
-
-            <button
-              onClick={() => handleOptimizeRam(true)}
-              disabled={cleaningRam}
-              className="btn-mono-secondary flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-40"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-zinc-400" />
-              Otimizar RAM + Limpar Temp / Prefetch / Cache
-            </button>
-          </div>
-
-          {lastClean ? (
-            <div className="text-[11px] font-mono-code text-zinc-300 tabular-nums px-2.5 py-1 rounded-md bg-white/[0.05] border border-white/[0.1]">
-              {lastClean.beforePercent.toFixed(1)}% -&gt;{" "}
-              <strong className="text-white">{lastClean.afterPercent.toFixed(1)}%</strong>{" "}
-              ({lastClean.freedMb >= 1024
-                ? `-${(lastClean.freedMb / 1024).toFixed(2)} GB`
-                : `-${lastClean.freedMb.toFixed(0)} MB`}{" "}
-              RAM
-              {lastClean.tempFreedMb > 0 ? ` | -${lastClean.tempFreedMb} MB disco` : ""})
-            </div>
-          ) : (
-            <span className="text-[11px] font-mono-code text-zinc-500">
-              Limpa RAM + Temp, Windows\Temp, Prefetch, Update Cache, CrashDumps, Shaders e DNS
-            </span>
-          )}
-        </div>
-      </SpotlightCard>
 
       {!isAdmin && (
         <div className="rounded-xl bg-[#0D0D0F] border border-white/[0.14] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-xs text-zinc-300">
             <ShieldAlert className="w-4 h-4 text-white shrink-0" />
             <span>
-              Ajustes marcados como <strong className="text-white">ADMIN</strong>, troca de DNS e limpeza de Standby List exigem elevação do Windows.
+              Sem Administrador, a limpeza de RAM e os ajustes marcados com{" "}
+              <Lock className="inline w-3 h-3 -mt-0.5" /> ficam bloqueados.
             </span>
           </div>
           <button
@@ -620,27 +544,259 @@ export function TweaksTab({
         </div>
       )}
 
-      {/* SUB-TABS: AJUSTES WINDOWS | INICIALIZAÇÃO (STARTUP) | BENCHMARK DNS */}
+      {/* MODOS RÁPIDOS */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[11px] font-mono-code uppercase tracking-[0.16em] text-zinc-500">Modos rápidos</h2>
+          {underLoad && (
+            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-zinc-200 px-2.5 py-1 rounded-md bg-white/[0.07] border border-white/[0.18]">
+              <CircleAlert className="w-3.5 h-3.5" />
+              {ramPct >= 85 ? `RAM em ${ramPct.toFixed(0)}%` : `CPU em ${cpuPct.toFixed(0)}%`}: o Destravar PC deve ajudar agora.
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+          {quickCards.map((card) => {
+            const Icon = card.icon;
+            const running = quickRunning === card.id;
+            const anyRunning = quickRunning !== null;
+            return (
+              <SpotlightCard key={card.id} active={card.primary} className="rounded-xl p-5 flex flex-col gap-4">
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                      card.primary ? "bg-white text-black" : "bg-white/[0.07] text-white border border-white/[0.12]"
+                    }`}
+                  >
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-[15px] font-semibold tracking-[-0.02em] text-white">{card.title}</h3>
+                    <p className="text-xs text-zinc-400">{card.tagline}</p>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 flex-1">
+                  <div className="text-[10px] font-mono-code uppercase tracking-[0.14em] text-zinc-600">O que muda</div>
+                  <ul className="space-y-1">
+                    {card.does.map((d) => (
+                      <li key={d} className="text-[12px] text-zinc-300 leading-snug flex gap-2">
+                        <span className="text-zinc-600 select-none">+</span>
+                        <span>{d}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {card.note && (
+                    <p className="text-[11.5px] text-zinc-500 leading-snug pt-1 flex gap-1.5">
+                      <Info className="w-3 h-3 mt-0.5 shrink-0" />
+                      {card.note}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleQuick(card.id)}
+                    disabled={anyRunning}
+                    className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[13px] cursor-pointer disabled:opacity-40 ${
+                      card.primary ? "btn-mono-primary" : "btn-mono-secondary font-medium"
+                    }`}
+                  >
+                    {running ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
+                    {running ? "Executando..." : card.id === "game" ? "Ligar" : card.title}
+                  </button>
+                  {card.id === "game" && (
+                    <button
+                      onClick={() => handleQuick("game-off")}
+                      disabled={anyRunning}
+                      className="btn-mono-secondary px-3 py-2.5 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-40"
+                    >
+                      Sair
+                    </button>
+                  )}
+                </div>
+              </SpotlightCard>
+            );
+          })}
+        </div>
+
+        {/* Resultado do último modo rápido */}
+        {quickResult && (
+          <SpotlightCard className="rounded-xl p-5 space-y-4 animate-view-enter">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ListChecks className="w-4 h-4 text-white" />
+                <h3 className="text-sm font-semibold text-white">{quickResult.title}: o que foi feito</h3>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {quickResult.ramBeforePercent != null && quickResult.ramAfterPercent != null && (
+                  <span className="text-[11.5px] font-mono-code tabular-nums px-2.5 py-1 rounded-md bg-white/[0.06] border border-white/[0.12] text-zinc-300">
+                    RAM {quickResult.ramBeforePercent.toFixed(1)}% →{" "}
+                    <strong className="text-white">{quickResult.ramAfterPercent.toFixed(1)}%</strong>
+                  </span>
+                )}
+                {quickResult.diskFreedMb > 0 && (
+                  <span className="text-[11.5px] font-mono-code tabular-nums px-2.5 py-1 rounded-md bg-white/[0.06] border border-white/[0.12] text-zinc-300">
+                    Disco <strong className="text-white">-{fmtMb(quickResult.diskFreedMb)}</strong>
+                  </span>
+                )}
+                <button
+                  onClick={() => setQuickResult(null)}
+                  className="p-1.5 rounded-md text-zinc-500 hover:text-white hover:bg-white/[0.06] cursor-pointer"
+                  aria-label="Fechar resultado"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <ul className="space-y-2">
+              {quickResult.steps.map((s, i) => (
+                <li key={`${s.label}-${i}`} className="flex gap-2.5">
+                  <StepIcon status={s.status} />
+                  <div className="min-w-0">
+                    <div className={`text-[12.5px] font-medium ${s.status === "skip" ? "text-zinc-500" : "text-white"}`}>
+                      {s.label}
+                    </div>
+                    <div className="text-[11.5px] text-zinc-500 leading-snug">{s.detail}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            {quickResult.steps.some((s) => s.status === "warn") && (
+              <button
+                onClick={() => setSubTab("processes")}
+                className="btn-mono-secondary px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+              >
+                Ver processos pesados
+              </button>
+            )}
+          </SpotlightCard>
+        )}
+      </section>
+
+      {/* MONITOR AO VIVO */}
+      <SpotlightCard className="rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Activity className="w-4 h-4 text-white" />
+            <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-white">Monitor em tempo real</h2>
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-[10px] font-mono-code text-zinc-300">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  paused ? "bg-zinc-500" : "bg-white shadow-[0_0_6px_rgba(255,255,255,0.7)]"
+                }`}
+              />
+              {paused ? "PAUSADO" : "AO VIVO"}
+            </span>
+          </div>
+          <button
+            onClick={() => setPaused((p) => !p)}
+            className="btn-mono-secondary flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer"
+          >
+            {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+            {paused ? "Retomar" : "Pausar"}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <MetricCard
+            icon={MemoryStick}
+            label="Memória RAM"
+            value={perf ? `${ramPct.toFixed(1)}%` : "--"}
+            pct={ramPct}
+            left={perf ? `${fmtGb(perf.ramUsedMb)} / ${fmtGb(perf.ramTotalMb)} GB` : "Lendo..."}
+            right={perf ? `${fmtGb(perf.ramAvailableMb)} GB livres` : undefined}
+            active={expandedMetric === "ram"}
+            danger={ramPct >= 85}
+            onClick={() => setExpandedMetric((c) => (c === "ram" ? null : "ram"))}
+          />
+          <MetricCard
+            icon={Cpu}
+            label="Processador"
+            value={perf ? `${cpuPct.toFixed(1)}%` : "--"}
+            pct={cpuPct}
+            left={hardware ? hardware.cpuName.replace(/\(R\)|\(TM\)|Processor/gi, "").trim() : "CPU local"}
+            right={
+              perf?.cpuTempC != null
+                ? `${perf.cpuTempC.toFixed(0)}°C`
+                : perf?.cpuFreqMhz
+                  ? `${(perf.cpuFreqMhz / 1000).toFixed(2)} GHz`
+                  : undefined
+            }
+            active={expandedMetric === "cpu"}
+            danger={cpuPct >= 90}
+            onClick={() => setExpandedMetric((c) => (c === "cpu" ? null : "cpu"))}
+          />
+          <MetricCard
+            icon={Monitor}
+            label="Placa de vídeo"
+            value={gpuPct !== null ? `${gpuPct}%` : "N/A"}
+            pct={gpuPct ?? 0}
+            left={
+              perf?.vramUsedMb != null && perf?.vramTotalMb != null
+                ? `VRAM ${fmtGb(perf.vramUsedMb)} / ${fmtGb(perf.vramTotalMb)} GB`
+                : (hardware?.gpus?.[0]?.name ?? "NVIDIA NVAPI")
+            }
+            right={perf?.gpuTempC != null ? `${perf.gpuTempC}°C` : undefined}
+            active={expandedMetric === "gpu"}
+            danger={(gpuPct ?? 0) >= 98}
+            onClick={() => setExpandedMetric((c) => (c === "gpu" ? null : "gpu"))}
+          />
+        </div>
+
+        {expandedMetric && perf && (
+          <div className="rounded-xl bg-[#050506] border border-white/[0.1] p-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs font-mono-code animate-view-enter">
+            {expandedMetric === "cpu" && (
+              <>
+                <Stat label="Temperatura CPU" value={perf.cpuTempC != null ? `${perf.cpuTempC.toFixed(0)}°C` : "N/D (ACPI)"} />
+                <Stat label="Clock atual" value={perf.cpuFreqMhz ? `${(perf.cpuFreqMhz / 1000).toFixed(2)} GHz` : "--"} />
+                <Stat label="Processos" value={String(perf.processCount)} />
+                <Stat label="Threads" value={String(perf.threadCount)} />
+                <Stat
+                  label="Tempo ligado"
+                  value={`${Math.floor(perf.uptimeSecs / 3600)}h ${Math.floor((perf.uptimeSecs % 3600) / 60)}m`}
+                />
+              </>
+            )}
+            {expandedMetric === "ram" && (
+              <>
+                <Stat label="Em uso" value={`${fmtGb(perf.ramUsedMb)} GB (${perf.ramPercent.toFixed(1)}%)`} />
+                <Stat label="Disponível" value={`${fmtGb(perf.ramAvailableMb)} GB`} />
+                <Stat label="Cache do sistema" value={`${fmtGb(perf.ramCacheMb)} GB`} />
+                <Stat label="Commit usado" value={`${fmtGb(perf.ramCommitUsedMb)} / ${fmtGb(perf.ramCommitLimitMb)} GB`} />
+                <Stat label="Total físico" value={`${fmtGb(perf.ramTotalMb)} GB`} />
+              </>
+            )}
+            {expandedMetric === "gpu" && (
+              <>
+                <Stat label="Temperatura GPU" value={perf.gpuTempC != null ? `${perf.gpuTempC}°C` : "--"} />
+                <Stat label="Clock GPU" value={perf.gpuCoreMhz ? `${perf.gpuCoreMhz} MHz` : "--"} />
+                <Stat label="Clock VRAM" value={perf.gpuMemMhz ? `${perf.gpuMemMhz} MHz` : "--"} />
+                <Stat label="Ventoinha" value={perf.gpuFanRpm != null ? `${perf.gpuFanRpm} RPM` : "--"} />
+                <Stat
+                  label="VRAM"
+                  value={
+                    perf.vramUsedMb != null && perf.vramTotalMb != null
+                      ? `${fmtGb(perf.vramUsedMb)} / ${fmtGb(perf.vramTotalMb)} GB`
+                      : "--"
+                  }
+                />
+              </>
+            )}
+          </div>
+        )}
+      </SpotlightCard>
+
+      {/* SUB-ABAS */}
       <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.07] pb-3">
         {[
-          {
-            id: "tweaks" as const,
-            label: "Ajustes do Windows",
-            icon: SlidersHorizontal,
-            count: TWEAKS_CATALOG.length,
-          },
-          {
-            id: "startup" as const,
-            label: "Inicialização (Startup)",
-            icon: Power,
-            count: startupLoaded ? activeStartupCount : undefined,
-          },
-          {
-            id: "dns" as const,
-            label: "Benchmark DNS",
-            icon: Globe,
-            count: dnsResults.length > 0 ? dnsResults.length : undefined,
-          },
+          { id: "tweaks" as const, label: "Ajustes do Windows", icon: SlidersHorizontal, count: `${activeTweakCount}/${trackedTweaks.length}` },
+          { id: "processes" as const, label: "Processos pesados", icon: Gauge, count: procsLoaded ? String(procs.length) : undefined },
+          { id: "startup" as const, label: "Inicialização", icon: Power, count: startupLoaded ? String(activeStartupCount) : undefined },
+          { id: "dns" as const, label: "Benchmark DNS", icon: Globe, count: dnsResults.length > 0 ? String(dnsResults.length) : undefined },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = subTab === tab.id;
@@ -670,95 +826,272 @@ export function TweaksTab({
         })}
       </div>
 
-      {/* SUB-TAB 1: WINDOWS TWEAKS */}
+      {/* SUB-ABA: AJUSTES DO WINDOWS */}
       {subTab === "tweaks" && (
         <div className="space-y-4 animate-view-enter">
-          <div className="flex flex-wrap gap-1.5">
-            {CATEGORIES.map((c) => (
+          <SpotlightCard className="rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex-1 min-w-[240px] space-y-2">
+              <div className="flex items-baseline gap-2">
+                <span className="text-lg font-semibold text-white tabular-nums font-mono-code">
+                  {activeTweakCount}
+                  <span className="text-zinc-500"> / {trackedTweaks.length}</span>
+                </span>
+                <span className="text-xs text-zinc-400">ajustes ativos no seu Windows agora</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden max-w-sm">
+                <div
+                  className="h-full rounded-full bg-white transition-all duration-500"
+                  style={{ width: `${(activeTweakCount / Math.max(1, trackedTweaks.length)) * 100}%` }}
+                />
+              </div>
+              <p className="text-[11.5px] text-zinc-500">
+                O estado é lido do próprio Windows, então reflete também mudanças feitas fora do ForgePC.
+              </p>
+            </div>
+            <div className="flex flex-col items-end gap-1.5">
               <button
-                key={c}
-                onClick={() => setCat(c)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                  cat === c
-                    ? "bg-white text-black font-semibold"
-                    : "bg-white/[0.03] text-zinc-400 border border-white/[0.07] hover:text-white"
-                }`}
+                onClick={() => onApplyAllSafe(pendingRecommended)}
+                disabled={isBusy || pendingRecommended.length === 0}
+                className="btn-mono-primary flex items-center gap-2 px-4 py-2.5 rounded-xl text-[13px] cursor-pointer disabled:opacity-40"
               >
-                {c}
+                <WandSparkles className="w-4 h-4" />
+                {pendingRecommended.length > 0
+                  ? `Aplicar recomendados (${pendingRecommended.length})`
+                  : "Recomendados já ativos"}
               </button>
-            ))}
+              {recommendedNeedAdmin > 0 && (
+                <span className="text-[11px] text-zinc-500">+{recommendedNeedAdmin} exigem Administrador</span>
+              )}
+            </div>
+          </SpotlightCard>
+
+          <div className="flex flex-wrap gap-1.5">
+            {CATEGORIES.map((c) => {
+              const n = c === "Todos" ? TWEAKS_CATALOG.length : TWEAKS_CATALOG.filter((t) => t.category === c).length;
+              return (
+                <button
+                  key={c}
+                  onClick={() => setCat(c)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                    cat === c
+                      ? "bg-white text-black font-semibold"
+                      : "bg-white/[0.03] text-zinc-400 border border-white/[0.07] hover:text-white"
+                  }`}
+                >
+                  {c}
+                  <span className={`text-[10px] font-mono-code ${cat === c ? "text-black/60" : "text-zinc-600"}`}>{n}</span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="space-y-2">
             {visibleTweaks.map((tweak) => {
-              const isApplied = appliedSet.has(tweak.id);
+              const on = isApplied(tweak);
+              const open = expandedTweak === tweak.id;
+              const locked = tweak.needsAdmin && !isAdmin;
               return (
-                <SpotlightCard
-                  key={tweak.id}
-                  active={isApplied}
-                  className="rounded-xl p-4 flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-[13.5px] font-semibold tracking-[-0.015em] text-white leading-snug">
-                        {tweak.name}
-                      </h3>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span
-                          className={`text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded border ${
-                            tweak.risk === "Seguro"
-                              ? "bg-white/[0.06] text-zinc-200 border-white/[0.12]"
-                              : "bg-transparent text-zinc-400 border-white/[0.22]"
-                          }`}
-                        >
-                          {tweak.risk}
+                <SpotlightCard key={tweak.id} active={on} className="rounded-xl">
+                  <div className="p-4 flex items-start gap-4">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <h3 className="text-[13.5px] font-semibold tracking-[-0.015em] text-white">{tweak.name}</h3>
+                        <span className={`text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded border ${IMPACT_STYLE[tweak.impact]}`}>
+                          {tweak.impact === "Visual" ? "Visual" : `Impacto ${tweak.impact.toLowerCase()}`}
                         </span>
+                        {tweak.recommended && (
+                          <span className="text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-300 border border-white/[0.12]">
+                            Recomendado
+                          </span>
+                        )}
+                        {tweak.risk === "Avançado" && (
+                          <span className="text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded border border-white/[0.22] text-zinc-400">
+                            Avançado
+                          </span>
+                        )}
                         {tweak.needsAdmin && (
-                          <span className="text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded bg-white/[0.03] text-zinc-500">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded bg-white/[0.03] text-zinc-500">
+                            <Lock className="w-2.5 h-2.5" />
                             Admin
                           </span>
                         )}
+                        {tweak.needsReboot && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded bg-white/[0.03] text-zinc-500">
+                            <RotateCcw className="w-2.5 h-2.5" />
+                            Reiniciar o PC
+                          </span>
+                        )}
+                        {!tweak.reversible && (
+                          <span className="text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded bg-white/[0.03] text-zinc-500">
+                            Sem desfazer
+                          </span>
+                        )}
                       </div>
-                    </div>
-                    <p className="text-xs text-zinc-400 leading-relaxed">{tweak.description}</p>
-                  </div>
+                      <p className="text-xs text-zinc-400 leading-relaxed">{tweak.description}</p>
 
-                  <div className="flex items-center justify-between pt-3 border-t border-white/[0.06]">
-                    <div className="text-[11px] font-mono-code">
-                      {isApplied ? (
-                        <span className="text-white inline-flex items-center gap-1">
-                          <Check className="w-3 h-3" />
-                          APLICADO
-                        </span>
-                      ) : (
-                        <span className="text-zinc-600 uppercase">{tweak.category}</span>
+                      <button
+                        onClick={() => setExpandedTweak(open ? null : tweak.id)}
+                        className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-white cursor-pointer transition-colors"
+                      >
+                        <ChevronDown className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`} />
+                        {open ? "Ocultar o que muda" : "Ver exatamente o que muda"}
+                      </button>
+
+                      {open && (
+                        <ul className="mt-1 rounded-lg bg-[#050506] border border-white/[0.08] p-3 space-y-1.5 animate-view-enter">
+                          {tweak.changes.map((c) => (
+                            <li key={c} className="text-[11.5px] font-mono-code text-zinc-400 leading-snug flex gap-2">
+                              <span className="text-zinc-600 select-none">›</span>
+                              <span className="break-words min-w-0">{c}</span>
+                            </li>
+                          ))}
+                        </ul>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      {tweak.reversible && (
+                    <div className="shrink-0 flex flex-col items-end gap-1.5 pt-0.5">
+                      {tweak.reversible ? (
                         <button
-                          onClick={() => onRunTweak(tweak, true)}
-                          disabled={isBusy}
-                          className="btn-mono-secondary flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-40"
+                          role="switch"
+                          aria-checked={on}
+                          aria-label={`${on ? "Reverter" : "Aplicar"} ${tweak.name}`}
+                          disabled={isBusy || locked}
+                          title={locked ? "Exige o ForgePC como Administrador" : on ? "Clique para reverter" : "Clique para aplicar"}
+                          onClick={() => onRunTweak(tweak, on)}
+                          className={`relative w-11 h-6 rounded-full border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                            on ? "bg-white border-white" : "bg-white/[0.06] border-white/[0.18]"
+                          }`}
                         >
-                          <RotateCcw className="w-3 h-3" />
-                          Reverter
+                          <span
+                            className={`absolute top-0.5 left-0.5 w-[18px] h-[18px] rounded-full transition-transform ${
+                              on ? "translate-x-5 bg-black" : "translate-x-0 bg-zinc-400"
+                            }`}
+                          />
+                        </button>
+                      ) : (
+                        <button
+                          disabled={isBusy || locked}
+                          onClick={() => onRunTweak(tweak, false)}
+                          title={locked ? "Exige o ForgePC como Administrador" : undefined}
+                          className="btn-mono-secondary px-3 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-40"
+                        >
+                          {on ? "Executar de novo" : "Executar"}
                         </button>
                       )}
-                      <button
-                        onClick={() => onRunTweak(tweak, false)}
-                        disabled={isBusy}
-                        className="btn-mono-primary px-3 py-1.5 rounded-lg text-[11px] cursor-pointer disabled:opacity-40"
-                      >
-                        {isApplied ? "Reaplicar" : "Aplicar"}
-                      </button>
+                      <span className={`text-[10px] font-mono-code uppercase ${on ? "text-white" : "text-zinc-600"}`}>
+                        {locked ? "Requer admin" : on ? "Ativo" : "Desativado"}
+                      </span>
                     </div>
                   </div>
                 </SpotlightCard>
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* SUB-ABA: PROCESSOS PESADOS */}
+      {subTab === "processes" && (
+        <div className="space-y-4 animate-view-enter">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  ["mem", "Mais RAM"],
+                  ["cpu", "Mais CPU"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  onClick={() => setProcSort(id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-all ${
+                    procSort === id
+                      ? "bg-white text-black font-semibold"
+                      : "bg-white/[0.03] text-zinc-400 border border-white/[0.07] hover:text-white"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={loadProcesses}
+              disabled={loadingProcs}
+              className="btn-mono-secondary flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingProcs ? "animate-spin" : ""}`} />
+              Atualizar
+            </button>
+          </div>
+
+          <p className="text-xs text-zinc-500">
+            Programas agrupados por nome (o Chrome, por exemplo, tem vários processos). Encerrar fecha todos de uma vez
+            e você perde o que não salvou nele. Processos do sistema, antivírus e anti-cheat ficam protegidos.
+          </p>
+
+          {loadingProcs && procs.length === 0 ? (
+            <div className="mono-card rounded-xl p-10 text-center text-xs text-zinc-500 font-mono-code">
+              Medindo uso de RAM e CPU por programa...
+            </div>
+          ) : procs.length === 0 ? (
+            <div className="mono-card rounded-xl p-10 text-center text-xs text-zinc-500">
+              Nenhum processo relevante encontrado.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {sortedProcs.map((p) => {
+                const maxMem = Math.max(...procs.map((x) => x.memMb), 1);
+                return (
+                  <SpotlightCard
+                    key={p.name}
+                    active={p.notResponding}
+                    className="rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[13.5px] font-semibold text-white">{p.name}</span>
+                        {p.count > 1 && (
+                          <span className="text-[10px] font-mono-code px-1.5 py-0.5 rounded bg-white/[0.05] text-zinc-400 border border-white/[0.07]">
+                            {p.count} processos
+                          </span>
+                        )}
+                        {p.notResponding && (
+                          <span className="text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded bg-white text-black font-semibold">
+                            Não responde
+                          </span>
+                        )}
+                        {p.protected && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono-code uppercase px-1.5 py-0.5 rounded bg-white/[0.03] text-zinc-500">
+                            <Lock className="w-2.5 h-2.5" />
+                            Protegido
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <div className="flex-1 h-1.5 rounded-full bg-white/[0.07] overflow-hidden max-w-xs">
+                          <div
+                            className="h-full rounded-full bg-white/80"
+                            style={{ width: `${Math.max(3, (p.memMb / maxMem) * 100)}%` }}
+                          />
+                        </div>
+                        <span className="text-[11.5px] font-mono-code text-zinc-300 tabular-nums">
+                          {fmtMb(p.memMb)} · CPU {p.cpuPercent.toFixed(1)}%
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => handleEndProcess(p)}
+                      disabled={p.protected || endingProc !== null}
+                      className="btn-mono-secondary shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      {endingProc === p.name ? "Encerrando..." : "Encerrar"}
+                    </button>
+                  </SpotlightCard>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

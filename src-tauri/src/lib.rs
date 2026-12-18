@@ -9,6 +9,7 @@ mod hardware;
 mod medal_config;
 mod models;
 mod mouse_battery;
+mod optimizer;
 mod perf_monitor;
 mod plugins_manager;
 mod self_updater;
@@ -16,13 +17,14 @@ mod start_menu;
 mod startup_manager;
 mod storage_scanner;
 mod system_ops;
+mod tweaks;
 mod win_notify;
 
 use models::{
     ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, DriverBiosScanReport,
     FivemCacheStatus, FivemGraphicsStatus, FivemKeybindsStatus, FivemPluginStatus, GameModAction,
-    HardwareInfo, KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MedalConfig, MedalStatus,
-    PeripheralBatteries, PortablePaths, RamCleanResult, ReShadeConfig, ReShadeStatus,
+    HardwareInfo, HeavyProcess, KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MedalConfig, MedalStatus,
+    PeripheralBatteries, PortablePaths, QuickModeResult, RamCleanResult, ReShadeConfig, ReShadeStatus,
     SelfUpdateInfo, StartupItem, StorageDeleteResult, StorageDriveInfo, StorageSubtreeResponse,
     TaskResult, UserProfile, ValorantDisplayStatus, WingetUpgradeItem,
 };
@@ -265,7 +267,7 @@ async fn create_restore_point(app: AppHandle) -> TaskResult {
 
 #[tauri::command]
 async fn run_tweak(app: AppHandle, tweak_id: String, revert: bool) -> TaskResult {
-    tokio::task::spawn_blocking(move || system_ops::apply_windows_tweak(&app, &tweak_id, revert))
+    tokio::task::spawn_blocking(move || tweaks::apply_windows_tweak(&app, &tweak_id, revert))
         .await
         .unwrap_or_else(|e| TaskResult {
             ok: false,
@@ -374,6 +376,45 @@ fn start_perf_stream(app: AppHandle, interval_ms: Option<u64>) -> u64 {
 #[tauri::command]
 fn stop_perf_stream(generation: u64) {
     perf_monitor::stop_perf_stream(generation)
+}
+
+#[tauri::command]
+async fn get_tweaks_state() -> std::collections::HashMap<String, bool> {
+    tokio::task::spawn_blocking(tweaks::get_tweaks_state)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn run_quick_mode(app: AppHandle, mode: String) -> QuickModeResult {
+    let fallback = mode.clone();
+    tokio::task::spawn_blocking(move || optimizer::run_quick_mode(&app, &mode))
+        .await
+        .unwrap_or_else(|e| QuickModeResult {
+            ok: false,
+            mode: fallback.clone(),
+            title: fallback,
+            steps: Vec::new(),
+            ram_before_percent: None,
+            ram_after_percent: None,
+            ram_freed_mb: 0.0,
+            disk_freed_mb: 0.0,
+            message: e.to_string(),
+        })
+}
+
+#[tauri::command]
+async fn list_heavy_processes() -> Vec<HeavyProcess> {
+    tokio::task::spawn_blocking(optimizer::list_heavy_processes)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn end_process_by_name(app: AppHandle, name: String) -> TaskResult {
+    tokio::task::spawn_blocking(move || optimizer::end_process_by_name(&app, &name))
+        .await
+        .unwrap_or_else(|e| TaskResult { ok: false, message: e.to_string(), detail: None })
 }
 
 #[tauri::command]
@@ -881,6 +922,10 @@ pub fn run() {
             start_perf_stream,
             stop_perf_stream,
             optimize_ram_now,
+            get_tweaks_state,
+            run_quick_mode,
+            list_heavy_processes,
+            end_process_by_name,
             list_startup_items,
             toggle_startup_item,
             get_active_dns,
