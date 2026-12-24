@@ -13,6 +13,7 @@ import {
   ShieldPlus,
   SlidersHorizontal,
   Sparkles,
+  WandSparkles,
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +24,7 @@ import { FilesTab } from "./components/FilesTab";
 import { GamesTab, OPEN_MEDAL_EVENT } from "./components/GamesTab";
 import { IntroSplash } from "./components/IntroSplash";
 import { OverviewTab } from "./components/OverviewTab";
+import { PostFormatTab } from "./components/PostFormatTab";
 import { SettingsTab } from "./components/SettingsTab";
 import { Sidebar } from "./components/Sidebar";
 import { SkillsTab } from "./components/SkillsTab";
@@ -38,6 +40,7 @@ import {
   normalizeBatteryAlerts,
   type BatteryAlertMemoryMap,
 } from "./lib/batteryAlerts";
+import { PerfMonitorProvider } from "./lib/perfMonitorContext";
 import {
   applyCustomFile,
   applyGameAction,
@@ -91,7 +94,7 @@ interface ToastMessage {
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
   const [windowsUsername, setWindowsUsername] = useState<string>("");
-  const [appVersion, setAppVersion] = useState<string>("v1.3.0");
+  const [appVersion, setAppVersion] = useState<string>("v1.4.0");
   const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateInfo | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -664,6 +667,7 @@ export default function App() {
   const paletteCommands = useMemo<PaletteCommand[]>(() => {
     const tabIcons: Record<TabId, LucideIcon> = {
       overview: Cpu,
+      postformat: WandSparkles,
       storage: HardDrive,
       apps: Download,
       games: Gamepad2,
@@ -823,6 +827,7 @@ export default function App() {
         onRefreshBatteries={refreshBatteries}
       />
 
+      <PerfMonitorProvider>
       <TabOrderContext.Provider value={tabOrder}>
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <Sidebar
@@ -844,8 +849,39 @@ export default function App() {
               onRescanHardware={() => scanHardwareNow(false)}
               onInstallApp={handleInstallSingleApp}
               onRunPreset={handleRunPreset}
+              onOpenPostFormat={() => selectTab("postformat")}
               installedIds={installedIds}
               isBusy={isBusy}
+            />
+          )}
+
+          {activeTab === "postformat" && (
+            <PostFormatTab
+              hardware={hardware}
+              apps={profile.apps}
+              customFiles={profile.customFiles}
+              medalPreset={profile.medalPreset ?? null}
+              customInstallDir={profile.customInstallDir ?? null}
+              installedIds={installedIds}
+              isAdmin={hardware?.isAdmin ?? false}
+              isBusy={isBusy}
+              onChangeInstallDir={(dir) => {
+                setProfile((prev) => ({ ...prev, customInstallDir: dir }));
+                pushToast(
+                  "info",
+                  dir
+                    ? `Pasta de instalação definida: ${dir}`
+                    : "Pasta de instalação restaurada para o padrão do Windows."
+                );
+              }}
+              onRefreshInstalled={refreshInstalledWinget}
+              onMarkTweaksApplied={(ids) => {
+                setProfile((prev) => ({
+                  ...prev,
+                  appliedTweaks: Array.from(new Set([...prev.appliedTweaks, ...ids])),
+                }));
+              }}
+              onNotify={pushToast}
             />
           )}
 
@@ -976,6 +1012,7 @@ export default function App() {
         </main>
       </div>
       </TabOrderContext.Provider>
+      </PerfMonitorProvider>
 
       <ConsoleDrawer
         logs={logs}

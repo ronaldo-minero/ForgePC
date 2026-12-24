@@ -22,6 +22,7 @@ import type {
   LivePerfSnapshot,
   MedalConfig,
   MedalStatus,
+  MonitorDisplayInfo,
   PeripheralBatteries,
   PluginDownloadProgress,
   PortablePaths,
@@ -92,7 +93,7 @@ export async function subscribePluginDownloadProgress(
 }
 
 export async function getAppVersion(): Promise<string> {
-  if (!isTauriEnv()) return "v1.3.0";
+  if (!isTauriEnv()) return "v1.4.0";
   return invoke<string>("get_app_version");
 }
 
@@ -191,45 +192,112 @@ export async function getHardwareInfo(): Promise<HardwareInfo> {
       hostname: "FORGE-PREVIEW",
       osName: "Windows 11 Pro (Preview Browser)",
       osBuild: "26100",
-      cpuName: "AMD Ryzen 7 7800X3D 8-Core Processor",
+      cpuName: "AMD Ryzen 5 5600 6-Core Processor",
       cpuVendor: "AMD",
-      cpuCores: 8,
-      cpuThreads: 16,
-      ramTotalGb: 32,
-      motherboardVendor: "ASUS",
-      motherboardModel: "ROG STRIX B650E-F",
+      cpuCores: 6,
+      cpuThreads: 12,
+      cpuSocket: "AM4",
+      cpuBaseMhz: 3501,
+      cpuL2Kb: 3072,
+      cpuL3Kb: 32768,
+      cpuVirtualization: true,
+      cpuArchitecture: "x64",
+      ramTotalGb: 16,
+      ramSpeedMhz: 3200,
+      ramType: "DDR4",
+      ramSlotsUsed: 2,
+      ramSlotsTotal: 4,
+      ramMaxGb: 128,
+      ramModules: [
+        {
+          manufacturer: "Genérico",
+          partNumber: "TYP4U3200E16082C",
+          capacityGb: 8,
+          speedMhz: 3200,
+          voltageMv: 1200,
+          slot: "DIMM A2",
+        },
+        {
+          manufacturer: "Genérico",
+          partNumber: "TYP4U3200E16082C",
+          capacityGb: 8,
+          speedMhz: 3200,
+          voltageMv: 1200,
+          slot: "DIMM B2",
+        },
+      ],
+      motherboardVendor: "Gigabyte Technology Co., Ltd.",
+      motherboardModel: "B450M DS3H V2",
+      biosVersion: "F56a",
+      biosDate: "27/07/2022",
+      biosVendor: "American Megatrends International, LLC.",
+      networkAdapter: "Realtek PCIe GbE Family Controller",
+      networkLinkSpeed: "1 Gbps",
       gpus: [
         {
-          name: "NVIDIA GeForce RTX 4070 SUPER",
+          name: "NVIDIA GeForce RTX 4060",
           vendor: "NVIDIA",
-          driverVersion: "32.0.15.6614",
-          vramGb: 12,
+          driverVersion: "32.0.16.2101",
+          vramGb: 8,
+          driverDate: "19/10/2026",
+          resolution: "1920x1080",
+          refreshHz: 180,
+          dacType: "Integrated RAMDAC",
         },
       ],
       disks: [
-        { drive: "C:", label: "NVMe Sistema", totalGb: 931.5, freeGb: 412.8 },
-        { drive: "D:", label: "Jogos", totalGb: 1863.0, freeGb: 980.2 },
+        {
+          drive: "C:",
+          label: "NVMe Sistema",
+          totalGb: 238.5,
+          freeGb: 94.2,
+          fileSystem: "NTFS",
+          model: "NE-256",
+          mediaType: "SSD",
+          busType: "NVMe",
+          healthStatus: "Healthy",
+          partitionStyle: "GPT",
+          temperatureC: 38,
+          wearPercent: 2,
+          powerOnHours: 4820,
+        },
+        {
+          drive: "D:",
+          label: "Jogos",
+          totalGb: 476.9,
+          freeGb: 182.4,
+          fileSystem: "NTFS",
+          model: "SATA3 512GB SSD",
+          mediaType: "SSD",
+          busType: "SATA",
+          healthStatus: "Healthy",
+          partitionStyle: "GPT",
+          temperatureC: 40,
+          wearPercent: 0,
+          powerOnHours: 17461,
+        },
       ],
       peripherals: [
-        { brand: "Logitech", deviceName: "Logitech G PRO X SUPERLIGHT", category: "Periférico" },
-        { brand: "HyperX", deviceName: "HyperX Cloud II Wireless", category: "Áudio / Periférico" },
+        { brand: "Rapoo", deviceName: "Rapoo VT2 2.4GHz Wireless Mouse", category: "Mouse / Periférico" },
+        { brand: "HyperX", deviceName: "HyperX Cloud III Wireless", category: "Áudio / Periférico" },
+        { brand: "HyperX", deviceName: "HyperX Cloud III Wireless Chat", category: "Áudio / Periférico" },
       ],
       recommendations: [
         {
           id: "rec-nvidia-app",
           name: "NVIDIA App (Drivers Oficiais)",
-          reason: "GPU detectada: NVIDIA GeForce RTX 4070 SUPER",
+          reason: "GPU detectada: NVIDIA GeForce RTX 4060",
           category: "GPU",
           sourceType: "winget",
           wingetId: "Nvidia.NvidiaApp",
         },
         {
-          id: "rec-logitech-ghub",
-          name: "Logitech G HUB",
-          reason: "Periférico detectado: Logitech G PRO X SUPERLIGHT",
+          id: "rec-rapoo-ahub",
+          name: "Rapoo A HUB",
+          reason: "Periférico detectado: Rapoo VT2 2.4GHz Wireless Mouse",
           category: "Periférico",
-          sourceType: "winget",
-          wingetId: "Logitech.GHUB",
+          sourceType: "url_page",
+          url: "https://www.rapoo.com/en/support/downloadcenter",
         },
       ],
       isAdmin: true,
@@ -488,38 +556,142 @@ export async function switchPrimaryResolution(
   });
 }
 
+export async function listMonitorsRefreshRates(): Promise<MonitorDisplayInfo[]> {
+  if (!isTauriEnv()) {
+    return [
+      {
+        deviceName: "\\\\.\\DISPLAY1",
+        friendlyName: "Monitor Principal (DISPLAY1)",
+        isPrimary: true,
+        width: 1920,
+        height: 1080,
+        currentHz: 60,
+        maxHz: 180,
+        needsBoost: true,
+      },
+      {
+        deviceName: "\\\\.\\DISPLAY2",
+        friendlyName: "Monitor Secundário (DISPLAY2)",
+        isPrimary: false,
+        width: 1920,
+        height: 1080,
+        currentHz: 75,
+        maxHz: 75,
+        needsBoost: false,
+      },
+    ];
+  }
+  return invoke<MonitorDisplayInfo[]>("list_monitors_refresh_rates");
+}
+
+export async function applyMaxRefreshRate(deviceName?: string | null): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return {
+      ok: true,
+      message: "[Preview] Monitor Principal atualizado: 60Hz → 180Hz.",
+    };
+  }
+  return invoke<TaskResult>("apply_max_refresh_rate", {
+    deviceName: deviceName ?? null,
+  });
+}
+
 export async function openNvidiaControlPanel(): Promise<void> {
   if (!isTauriEnv()) return;
   return invoke("open_nvidia_control_panel");
 }
 
+function makeMockPerfSnapshot(tsMs = Date.now(), seed = 0): LivePerfSnapshot {
+  const wave = Math.sin(seed * 0.35);
+  const cpuTotal = Math.round((24 + wave * 12 + (Math.random() - 0.5) * 9) * 10) / 10;
+  const cpuKernel = Math.round(Math.max(1.5, cpuTotal * (0.22 + Math.random() * 0.08)) * 10) / 10;
+  const cpuUser = Math.round(Math.max(0, cpuTotal - cpuKernel) * 10) / 10;
+  const cores = Array.from({ length: 12 }, (_, idx) => {
+    const c = cpuTotal + Math.sin(seed * 0.45 + idx * 0.9) * 18 + (Math.random() - 0.5) * 14;
+    return Math.round(Math.min(100, Math.max(1, c)) * 10) / 10;
+  });
+  const gpuUtil = Math.round(Math.min(100, Math.max(3, 28 + Math.cos(seed * 0.25) * 16 + (Math.random() - 0.5) * 10)));
+  const gpuTemp = Math.round(49 + gpuUtil * 0.22 + (Math.random() - 0.5) * 2);
+  const vramUsed = Math.round(2340 + Math.sin(seed * 0.15) * 220 + (Math.random() - 0.5) * 60);
+  const ramUsed = Math.round(9240 + Math.sin(seed * 0.1) * 180 + (Math.random() - 0.5) * 90);
+  const ramTotal = 16280;
+  const diskRead = Math.round(Math.max(0, (Math.random() < 0.25 ? 45 + Math.random() * 140 : 1.2 + Math.random() * 12)) * 100) / 100;
+  const diskWrite = Math.round(Math.max(0, (Math.random() < 0.3 ? 18 + Math.random() * 65 : 0.6 + Math.random() * 6)) * 100) / 100;
+  const diskActive = Math.round(Math.min(100, Math.max(0.5, (diskRead + diskWrite) * 0.18 + Math.random() * 4)) * 10) / 10;
+  return {
+    timestampMs: tsMs,
+    cpuPercent: Math.min(100, Math.max(2, cpuTotal)),
+    cpuUserPercent: cpuUser,
+    cpuKernelPercent: cpuKernel,
+    cpuCoresPercent: cores,
+    cpuFreqMhz: Math.round(3950 + wave * 320 + (Math.random() - 0.5) * 120),
+    cpuAvgFreqMhz: Math.round(3720 + wave * 240 + (Math.random() - 0.5) * 100),
+    cpuMaxMhz: 4450,
+    cpuTempC: Math.round((54 + cpuTotal * 0.22 + (Math.random() - 0.5) * 1.5) * 10) / 10,
+    uptimeSecs: 14820 + Math.floor(seed),
+    processCount: 196 + Math.round((Math.random() - 0.5) * 4),
+    threadCount: 2890 + Math.round((Math.random() - 0.5) * 40),
+    handleCount: 94210 + Math.round((Math.random() - 0.5) * 500),
+    ramPercent: Math.round((ramUsed / ramTotal) * 1000) / 10,
+    ramUsedMb: ramUsed,
+    ramTotalMb: ramTotal,
+    ramAvailableMb: ramTotal - ramUsed,
+    ramCommitUsedMb: ramUsed + 2860,
+    ramCommitLimitMb: 24576,
+    ramCommitPeakMb: 14920,
+    ramCacheMb: 3420 + Math.round((Math.random() - 0.5) * 80),
+    ramPagedPoolMb: 540,
+    ramNonpagedPoolMb: 312,
+    ramPagefileUsedMb: 2860,
+    ramPagefileTotalMb: 8296,
+    gpuPercent: gpuUtil,
+    gpuMemUtilPercent: Math.min(100, Math.max(2, Math.round(gpuUtil * 0.65 + (Math.random() - 0.5) * 6))),
+    gpuVideoPercent: Math.min(100, Math.max(0, Math.round(4 + Math.random() * 8))),
+    vramUsedMb: vramUsed,
+    vramTotalMb: 8188,
+    gpuTempC: gpuTemp,
+    gpuTempLimitC: 83,
+    gpuFanRpm: Math.round(1150 + gpuTemp * 12),
+    gpuFanPercent: Math.min(100, Math.max(25, Math.round((gpuTemp - 30) * 1.3))),
+    gpuCoreMhz: Math.round(1680 + gpuUtil * 9.5),
+    gpuMemMhz: 8500,
+    gpuPowerW: Math.round((24 + gpuUtil * 0.92 + (Math.random() - 0.5) * 4) * 10) / 10,
+    gpuPowerLimitW: 115,
+    gpuPcieGen: 4,
+    gpuPcieWidth: 8,
+    gpuPstate: gpuUtil > 15 ? "P0" : "P8",
+    gpuDriverShort: "621.01",
+    diskActivePercent: diskActive,
+    diskReadMbps: diskRead,
+    diskWriteMbps: diskWrite,
+    diskLatencyMs: Math.round((0.4 + diskActive * 0.08 + Math.random() * 0.4) * 100) / 100,
+    diskQueueLength: Math.round(Math.max(0, diskActive * 0.02 + Math.random() * 0.2) * 100) / 100,
+  };
+}
+
+let mockSeedCounter = 32;
+
 export async function getLivePerfSnapshot(): Promise<LivePerfSnapshot> {
   if (!isTauriEnv()) {
-    return {
-      cpuPercent: 14.2,
-      cpuFreqMhz: 3500,
-      cpuMaxMhz: 4400,
-      cpuTempC: 54.0,
-      uptimeSecs: 7420,
-      processCount: 192,
-      threadCount: 2840,
-      ramPercent: 52.4,
-      ramUsedMb: 8540,
-      ramTotalMb: 16280,
-      ramAvailableMb: 7740,
-      ramCommitUsedMb: 11200,
-      ramCommitLimitMb: 24576,
-      ramCacheMb: 3420,
-      gpuPercent: 6,
-      vramUsedMb: 1820,
-      vramTotalMb: 8188,
-      gpuTempC: 48,
-      gpuFanRpm: 1250,
-      gpuCoreMhz: 1830,
-      gpuMemMhz: 8500,
-    };
+    mockSeedCounter += 1;
+    return makeMockPerfSnapshot(Date.now(), mockSeedCounter);
   }
   return invoke<LivePerfSnapshot>("get_live_perf_snapshot");
+}
+
+export async function getPerfHistory(): Promise<LivePerfSnapshot[]> {
+  if (!isTauriEnv()) {
+    const now = Date.now();
+    return Array.from({ length: 30 }, (_, i) =>
+      makeMockPerfSnapshot(now - (30 - i) * 1000, i)
+    );
+  }
+  return invoke<LivePerfSnapshot[]>("get_perf_history");
+}
+
+export async function clearPerfHistory(): Promise<void> {
+  if (!isTauriEnv()) return;
+  return invoke<void>("clear_perf_history");
 }
 
 /**
@@ -531,18 +703,9 @@ export async function subscribePerfStream(
   intervalMs = 1000
 ): Promise<() => void> {
   if (!isTauriEnv()) {
-    const base = await getLivePerfSnapshot();
-    const wobble = (v: number, amp: number, min = 0, max = 100) =>
-      Math.min(max, Math.max(min, v + (Math.random() - 0.5) * amp));
-    let cur = base;
     const tick = () => {
-      cur = {
-        ...cur,
-        cpuPercent: wobble(cur.cpuPercent, 12),
-        ramPercent: wobble(cur.ramPercent, 1.5),
-        gpuPercent: cur.gpuPercent != null ? Math.round(wobble(cur.gpuPercent, 14)) : cur.gpuPercent,
-      };
-      cb(cur);
+      mockSeedCounter += 1;
+      cb(makeMockPerfSnapshot(Date.now(), mockSeedCounter));
     };
     tick();
     const id = window.setInterval(tick, intervalMs);
@@ -574,7 +737,32 @@ export async function optimizeRamNow(cleanTemp = false): Promise<RamCleanResult>
 }
 
 export async function getTweaksState(): Promise<Record<string, boolean>> {
-  if (!isTauriEnv()) return {};
+  if (!isTauriEnv()) {
+    return {
+      "dark-mode": false,
+      "show-extensions": false,
+      "show-hidden": false,
+      "classic-context-menu": false,
+      "clean-taskbar-win11": false,
+      "explorer-this-pc": false,
+      "clipboard-history-on": false,
+      "end-task-taskbar": false,
+      "numlock-on-boot": true,
+      "mouse-accel-off": false,
+      "audio-no-ducking": false,
+      "disable-sticky-keys": false,
+      "usb-suspend-off": false,
+      "ultimate-power": false,
+      "game-mode": true,
+      "disable-game-dvr": false,
+      "fullscreen-opt-off": false,
+      "mmcss-games": false,
+      "startup-delay-off": false,
+      "delivery-opt-off": false,
+      "disable-ads": false,
+      "disable-bing-search": false,
+    };
+  }
   return invoke<Record<string, boolean>>("get_tweaks_state");
 }
 

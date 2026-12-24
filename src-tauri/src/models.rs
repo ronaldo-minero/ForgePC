@@ -7,6 +7,24 @@ pub struct DiskInfo {
     pub label: String,
     pub total_gb: f64,
     pub free_gb: f64,
+    #[serde(default)]
+    pub file_system: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub media_type: Option<String>,
+    #[serde(default)]
+    pub bus_type: Option<String>,
+    #[serde(default)]
+    pub health_status: Option<String>,
+    #[serde(default)]
+    pub partition_style: Option<String>,
+    #[serde(default)]
+    pub temperature_c: Option<i32>,
+    #[serde(default)]
+    pub wear_percent: Option<u32>,
+    #[serde(default)]
+    pub power_on_hours: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -16,6 +34,25 @@ pub struct GpuInfo {
     pub vendor: String, // "NVIDIA" | "AMD" | "Intel" | "Outro"
     pub driver_version: String,
     pub vram_gb: f64,
+    #[serde(default)]
+    pub driver_date: Option<String>,
+    #[serde(default)]
+    pub resolution: Option<String>,
+    #[serde(default)]
+    pub refresh_hz: Option<u32>,
+    #[serde(default)]
+    pub dac_type: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RamModuleInfo {
+    pub manufacturer: String,
+    pub part_number: String,
+    pub capacity_gb: f64,
+    pub speed_mhz: u32,
+    pub voltage_mv: Option<u32>,
+    pub slot: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,9 +87,43 @@ pub struct HardwareInfo {
     pub cpu_vendor: String, // "AMD" | "Intel" | "Outro"
     pub cpu_cores: u32,
     pub cpu_threads: u32,
+    #[serde(default)]
+    pub cpu_socket: Option<String>,
+    #[serde(default)]
+    pub cpu_base_mhz: Option<u32>,
+    #[serde(default)]
+    pub cpu_l2_kb: Option<u32>,
+    #[serde(default)]
+    pub cpu_l3_kb: Option<u32>,
+    #[serde(default)]
+    pub cpu_virtualization: Option<bool>,
+    #[serde(default)]
+    pub cpu_architecture: Option<String>,
     pub ram_total_gb: f64,
+    #[serde(default)]
+    pub ram_speed_mhz: Option<u32>,
+    #[serde(default)]
+    pub ram_type: Option<String>,
+    #[serde(default)]
+    pub ram_slots_used: Option<u32>,
+    #[serde(default)]
+    pub ram_slots_total: Option<u32>,
+    #[serde(default)]
+    pub ram_max_gb: Option<u32>,
+    #[serde(default)]
+    pub ram_modules: Vec<RamModuleInfo>,
     pub motherboard_vendor: String,
     pub motherboard_model: String,
+    #[serde(default)]
+    pub bios_version: Option<String>,
+    #[serde(default)]
+    pub bios_date: Option<String>,
+    #[serde(default)]
+    pub bios_vendor: Option<String>,
+    #[serde(default)]
+    pub network_adapter: Option<String>,
+    #[serde(default)]
+    pub network_link_speed: Option<String>,
     pub gpus: Vec<GpuInfo>,
     pub disks: Vec<DiskInfo>,
     pub peripherals: Vec<PeripheralMatch>,
@@ -274,6 +345,19 @@ pub struct ValorantDisplayStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MonitorDisplayInfo {
+    pub device_name: String,
+    pub friendly_name: String,
+    pub is_primary: bool,
+    pub width: u32,
+    pub height: u32,
+    pub current_hz: u32,
+    pub max_hz: u32,
+    pub needs_boost: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FivemPluginStatus {
     pub installed: bool,
     pub source: String, // "plugin" | "embedded" | "none"
@@ -338,27 +422,53 @@ pub struct PeripheralBatteries {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LivePerfSnapshot {
+    pub timestamp_ms: u64,
     pub cpu_percent: f64,
+    pub cpu_user_percent: f64,
+    pub cpu_kernel_percent: f64,
+    pub cpu_cores_percent: Vec<f64>,
     pub cpu_freq_mhz: Option<u32>,
+    pub cpu_avg_freq_mhz: Option<u32>,
     pub cpu_max_mhz: Option<u32>,
     pub cpu_temp_c: Option<f64>,
     pub uptime_secs: u64,
     pub process_count: u32,
     pub thread_count: u32,
+    pub handle_count: u32,
     pub ram_percent: f64,
     pub ram_used_mb: f64,
     pub ram_total_mb: f64,
     pub ram_available_mb: f64,
     pub ram_commit_used_mb: f64,
     pub ram_commit_limit_mb: f64,
+    pub ram_commit_peak_mb: f64,
     pub ram_cache_mb: f64,
+    pub ram_paged_pool_mb: f64,
+    pub ram_nonpaged_pool_mb: f64,
+    pub ram_pagefile_used_mb: f64,
+    pub ram_pagefile_total_mb: f64,
     pub gpu_percent: Option<u32>,
+    pub gpu_mem_util_percent: Option<u32>,
+    pub gpu_video_percent: Option<u32>,
     pub vram_used_mb: Option<u32>,
     pub vram_total_mb: Option<u32>,
     pub gpu_temp_c: Option<i32>,
+    pub gpu_temp_limit_c: Option<i32>,
     pub gpu_fan_rpm: Option<u32>,
+    pub gpu_fan_percent: Option<u32>,
     pub gpu_core_mhz: Option<u32>,
     pub gpu_mem_mhz: Option<u32>,
+    pub gpu_power_w: Option<f64>,
+    pub gpu_power_limit_w: Option<f64>,
+    pub gpu_pcie_gen: Option<u32>,
+    pub gpu_pcie_width: Option<u32>,
+    pub gpu_pstate: Option<String>,
+    pub gpu_driver_short: Option<String>,
+    pub disk_active_percent: Option<f64>,
+    pub disk_read_mbps: Option<f64>,
+    pub disk_write_mbps: Option<f64>,
+    pub disk_latency_ms: Option<f64>,
+    pub disk_queue_length: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

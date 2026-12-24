@@ -1,4 +1,4 @@
-use crate::models::{TaskResult, ValorantDisplayStatus};
+use crate::models::{MonitorDisplayInfo, TaskResult, ValorantDisplayStatus};
 use crate::system_ops::emit_log;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::os::windows::process::CommandExt;
@@ -830,6 +830,153 @@ pub fn switch_primary_resolution(
         emit_log(app, "error", source, &msg);
         TaskResult {
             ok: false,
+            message: msg,
+            detail: None,
+        }
+    }
+}
+
+pub fn list_monitors_refresh_rates() -> Vec<MonitorDisplayInfo> {
+    let mut monitors = Vec::new();
+    for idx in 0..16 {
+        let mut dd = DisplayDeviceA::default();
+        let ok = unsafe { EnumDisplayDevicesA(std::ptr::null(), idx, &mut dd, 0) };
+        if ok == 0 {
+            break;
+        }
+        if (dd.state_flags & DISPLAY_DEVICE_ACTIVE) == 0 {
+            continue;
+        }
+        let dev_name = cstr_from_buf(&dd.device_name);
+        if dev_name.is_empty() {
+            continue;
+        }
+        let is_primary = (dd.state_flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0;
+        let (width, height, current_hz) = get_current_mode(&dev_name);
+        if width == 0 || height == 0 {
+            continue;
+        }
+        let (_, best_hz) = has_resolution_mode(&dev_name, width, height);
+        let max_hz = best_hz.max(current_hz);
+
+        // Read friendly monitor name attached to this display adapter output
+        let mut mon_name = String::new();
+        if let Ok(c_dev) = CString::new(dev_name.as_str()) {
+            let mut mon = DisplayDeviceA::default();
+            if unsafe { EnumDisplayDevicesA(c_dev.as_ptr(), 0, &mut mon, 0) } != 0 {
+                let s = cstr_from_buf(&mon.device_string).trim().to_string();
+                if !s.is_empty() && !s.eq_ignore_ascii_case("generic pnp monitor") {
+                    mon_name = s;
+                }
+            }
+        }
+        let short_id = dev_name.trim_start_matches("\\\\.\\");
+        let friendly_name = if !mon_name.is_empty() {
+            format!("{} ({})", mon_name, short_id)
+        } else if is_primary {
+            format!("Monitor Principal ({})", short_id)
+        } else {
+            format!("Monitor {}", short_id)
+        };
+
+        monitors.push(MonitorDisplayInfo {
+            device_name: dev_name,
+            friendly_name,
+            is_primary,
+            width,
+            height,
+            current_hz,
+            max_hz,
+            needs_boost: max_hz > current_hz,
+        });
+    }
+    monitors.sort_by_key(|m| !m.is_primary);
+    monitors
+}
+
+pub fn apply_max_refresh_rate(app: &AppHandle, device_name: Option<&str>) -> TaskResult {
+    let source = "Tela & Monitores";
+    let monitors = list_monitors_refresh_rates();
+    if monitors.is_empty() {
+        return TaskResult {
+            ok: false,
+            message: "Nenhum monitor ativo detectado.".into(),
+            detail: None,
+        };
+    }
+
+    let targets: Vec<MonitorDisplayInfo> = match device_name {
+        Some(target) if !target.trim().is_empty() => monitors
+            .into_iter()
+            .filter(|m| m.device_name.eq_ignore_ascii_case(target.trim()))
+            .collect(),
+        _ => monitors,
+    };
+
+    if targets.is_empty() {
+        return TaskResult {
+            ok: false,
+            message: "Monitor especificado não encontrado.".into(),
+            detail: None,
+        };
+    }
+
+    let mut applied = Vec::new();
+    let mut already_max = Vec::new();
+    let mut errors = Vec::new();
+
+    for m in targets {
+        if !m.needs_boost {
+            already_max.push(format!("{} já em {}Hz", m.friendly_name, m.current_hz));
+            continue;
+        }
+        let Ok(c_dev) = CString::new(m.device_name.as_str()) else {
+            continue;
+        };
+        let mut dm = DevModeA::default();
+        if unsafe { EnumDisplaySettingsA(c_dev.as_ptr(), ENUM_CURRENT_SETTINGS, &mut dm) } == 0 {
+            errors.push(format!("{}: falha ao ler modo atual", m.friendly_name));
+            continue;
+        }
+        dm.dm_display_frequency = m.max_hz;
+        dm.dm_fields |= DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY;
+        let rc = unsafe {
+            ChangeDisplaySettingsExA(
+                c_dev.as_ptr(),
+                &mut dm,
+                std::ptr::null_mut(),
+                CDS_UPDATEREGISTRY,
+                std::ptr::null_mut(),
+            )
+        };
+        if rc == 0 {
+            let line = format!("{} atualizado: {}Hz → {}Hz", m.friendly_name, m.current_hz, m.max_hz);
+            emit_log(app, "success", source, &line);
+            applied.push(line);
+        } else {
+            let line = format!("{}: erro {} ao aplicar {}Hz", m.friendly_name, rc, m.max_hz);
+            emit_log(app, "warn", source, &line);
+            errors.push(line);
+        }
+    }
+
+    if !applied.is_empty() {
+        TaskResult {
+            ok: errors.is_empty(),
+            message: applied.join(" · "),
+            detail: if errors.is_empty() { None } else { Some(errors.join("\n")) },
+        }
+    } else if !errors.is_empty() {
+        TaskResult {
+            ok: false,
+            message: errors.join(" · "),
+            detail: None,
+        }
+    } else {
+        let msg = format!("Todos os monitores já estão no Hz máximo ({}).", already_max.join(" · "));
+        emit_log(app, "info", source, &msg);
+        TaskResult {
+            ok: true,
             message: msg,
             detail: None,
         }

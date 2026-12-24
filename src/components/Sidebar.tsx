@@ -9,6 +9,7 @@ import {
   Settings,
   SlidersHorizontal,
   Sparkles,
+  WandSparkles,
 } from "lucide-react";
 import type { HardwareInfo, TabId } from "../types";
 
@@ -46,6 +47,11 @@ export function Sidebar({
       label: "Hardware & Início",
       icon: Cpu,
       badge: hardware ? hardware.recommendations.length : undefined,
+    },
+    {
+      id: "postformat",
+      label: "Pós-Formatação",
+      icon: WandSparkles,
     },
     {
       id: "storage",

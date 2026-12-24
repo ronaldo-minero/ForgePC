@@ -13,6 +13,7 @@ import {
   Settings,
   SlidersHorizontal,
   Sparkles,
+  WandSparkles,
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -21,6 +22,7 @@ import type { TabId } from "../types";
 
 const TAB_ICONS: Record<TabId, LucideIcon> = {
   overview: Cpu,
+  postformat: WandSparkles,
   storage: HardDrive,
   apps: Download,
   games: Gamepad2,

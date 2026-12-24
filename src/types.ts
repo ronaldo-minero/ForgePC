@@ -1,5 +1,6 @@
 export type TabId =
   | "overview"
+  | "postformat"
   | "storage"
   | "apps"
   | "games"
@@ -14,6 +15,15 @@ export interface DiskInfo {
   label: string;
   totalGb: number;
   freeGb: number;
+  fileSystem?: string | null;
+  model?: string | null;
+  mediaType?: string | null;
+  busType?: string | null;
+  healthStatus?: string | null;
+  partitionStyle?: string | null;
+  temperatureC?: number | null;
+  wearPercent?: number | null;
+  powerOnHours?: number | null;
 }
 
 export interface GpuInfo {
@@ -21,6 +31,19 @@ export interface GpuInfo {
   vendor: string;
   driverVersion: string;
   vramGb: number;
+  driverDate?: string | null;
+  resolution?: string | null;
+  refreshHz?: number | null;
+  dacType?: string | null;
+}
+
+export interface RamModuleInfo {
+  manufacturer: string;
+  partNumber: string;
+  capacityGb: number;
+  speedMhz: number;
+  voltageMv?: number | null;
+  slot: string;
 }
 
 export interface PeripheralMatch {
@@ -49,9 +72,26 @@ export interface HardwareInfo {
   cpuVendor: string;
   cpuCores: number;
   cpuThreads: number;
+  cpuSocket?: string | null;
+  cpuBaseMhz?: number | null;
+  cpuL2Kb?: number | null;
+  cpuL3Kb?: number | null;
+  cpuVirtualization?: boolean | null;
+  cpuArchitecture?: string | null;
   ramTotalGb: number;
+  ramSpeedMhz?: number | null;
+  ramType?: string | null;
+  ramSlotsUsed?: number | null;
+  ramSlotsTotal?: number | null;
+  ramMaxGb?: number | null;
+  ramModules?: RamModuleInfo[];
   motherboardVendor: string;
   motherboardModel: string;
+  biosVersion?: string | null;
+  biosDate?: string | null;
+  biosVendor?: string | null;
+  networkAdapter?: string | null;
+  networkLinkSpeed?: string | null;
   gpus: GpuInfo[];
   disks: DiskInfo[];
   peripherals: PeripheralMatch[];
@@ -226,6 +266,17 @@ export interface ValorantDisplayStatus {
   nvidiaDriverReady: boolean;
 }
 
+export interface MonitorDisplayInfo {
+  deviceName: string;
+  friendlyName: string;
+  isPrimary: boolean;
+  width: number;
+  height: number;
+  currentHz: number;
+  maxHz: number;
+  needsBoost: boolean;
+}
+
 export interface FivemPluginStatus {
   installed: boolean;
   source: "plugin" | "embedded" | "none" | string;
@@ -278,27 +329,53 @@ export interface PeripheralBatteries {
 }
 
 export interface LivePerfSnapshot {
+  timestampMs: number;
   cpuPercent: number;
+  cpuUserPercent: number;
+  cpuKernelPercent: number;
+  cpuCoresPercent: number[];
   cpuFreqMhz?: number | null;
+  cpuAvgFreqMhz?: number | null;
   cpuMaxMhz?: number | null;
   cpuTempC?: number | null;
   uptimeSecs: number;
   processCount: number;
   threadCount: number;
+  handleCount: number;
   ramPercent: number;
   ramUsedMb: number;
   ramTotalMb: number;
   ramAvailableMb: number;
   ramCommitUsedMb: number;
   ramCommitLimitMb: number;
+  ramCommitPeakMb: number;
   ramCacheMb: number;
+  ramPagedPoolMb: number;
+  ramNonpagedPoolMb: number;
+  ramPagefileUsedMb: number;
+  ramPagefileTotalMb: number;
   gpuPercent?: number | null;
+  gpuMemUtilPercent?: number | null;
+  gpuVideoPercent?: number | null;
   vramUsedMb?: number | null;
   vramTotalMb?: number | null;
   gpuTempC?: number | null;
+  gpuTempLimitC?: number | null;
   gpuFanRpm?: number | null;
+  gpuFanPercent?: number | null;
   gpuCoreMhz?: number | null;
   gpuMemMhz?: number | null;
+  gpuPowerW?: number | null;
+  gpuPowerLimitW?: number | null;
+  gpuPcieGen?: number | null;
+  gpuPcieWidth?: number | null;
+  gpuPstate?: string | null;
+  gpuDriverShort?: string | null;
+  diskActivePercent?: number | null;
+  diskReadMbps?: number | null;
+  diskWriteMbps?: number | null;
+  diskLatencyMs?: number | null;
+  diskQueueLength?: number | null;
 }
 
 export interface RamCleanResult {

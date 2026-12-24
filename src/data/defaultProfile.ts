@@ -162,6 +162,37 @@ export const TWEAKS_CATALOG: TweakDefinition[] = [
       "HKCU\\...\\Search: BackgroundAppGlobalToggle = 0",
     ],
   },
+  {
+    id: "disable-sticky-keys",
+    name: "Desativar Teclas de Aderência (Shift 5x)",
+    category: "Desempenho & Jogos",
+    risk: "Seguro",
+    needsAdmin: false,
+    reversible: true,
+    impact: "Médio",
+    recommended: true,
+    description:
+      "Remove aquele pop-up e bip chato do Windows quando você aperta Shift 5 vezes seguidas no meio do jogo.",
+    changes: [
+      "HKCU\\Control Panel\\Accessibility\\StickyKeys: Flags = 506",
+      "HKCU\\Control Panel\\Accessibility\\ToggleKeys & Keyboard Response: desativados",
+    ],
+  },
+  {
+    id: "audio-no-ducking",
+    name: "Não reduzir volume em 80% durante calls (Discord)",
+    category: "Desempenho & Jogos",
+    risk: "Seguro",
+    needsAdmin: false,
+    reversible: true,
+    impact: "Médio",
+    recommended: true,
+    description:
+      "Impede o Windows de abaixar o som do jogo ou da música em 80% toda vez que você entra em uma call no Discord ou usa o microfone.",
+    changes: [
+      "HKCU\\Software\\Microsoft\\Multimedia\\Audio: UserDuckingPreference = 3 (Não fazer nada)",
+    ],
+  },
 
   // ───────────── Rede & Latência ─────────────
   {
@@ -276,8 +307,118 @@ export const TWEAKS_CATALOG: TweakDefinition[] = [
     description: "Move o botão Iniciar e os ícones para o canto esquerdo clássico.",
     changes: ["HKCU\\...\\Explorer\\Advanced: TaskbarAl = 0"],
   },
+  {
+    id: "classic-context-menu",
+    name: "Menu de contexto clássico (Win 11)",
+    category: "Interface",
+    risk: "Seguro",
+    needsAdmin: false,
+    reversible: true,
+    impact: "Visual",
+    recommended: true,
+    description:
+      "Remove a etapa chata de \"Mostrar mais opções\" ao clicar com o botão direito em arquivos e pastas no Windows 11.",
+    changes: [
+      "HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32 = \"\"",
+    ],
+    needsReboot: true,
+  },
+  {
+    id: "clean-taskbar-win11",
+    name: "Barra de tarefas limpa (sem Widgets, Chat e Busca gigante)",
+    category: "Interface",
+    risk: "Seguro",
+    needsAdmin: false,
+    reversible: true,
+    impact: "Visual",
+    description:
+      "Oculta os botões de Widgets, Chat e Visão de Tarefas e troca a barra de busca gigante por um ícone compacto.",
+    changes: [
+      "HKCU\\...\\Search: SearchboxTaskbarMode = 1",
+      "HKCU\\...\\Explorer\\Advanced: TaskbarDa = 0, TaskbarMn = 0, ShowTaskViewButton = 0",
+    ],
+  },
+  {
+    id: "explorer-this-pc",
+    name: "Abrir Explorador em \"Este Computador\"",
+    category: "Interface",
+    risk: "Seguro",
+    needsAdmin: false,
+    reversible: true,
+    impact: "Visual",
+    description:
+      "Ao abrir uma pasta (Win + E), mostra direto seus discos C:, D: e G: em vez da tela \"Início\".",
+    changes: ["HKCU\\...\\Explorer\\Advanced: LaunchTo = 1"],
+  },
+  {
+    id: "clipboard-history-on",
+    name: "Ativar Histórico da Área de Transferência (Win + V)",
+    category: "Interface",
+    risk: "Seguro",
+    needsAdmin: false,
+    reversible: true,
+    impact: "Visual",
+    recommended: true,
+    description:
+      "Habilita o histórico nativo de Ctrl+C do Windows: aperte Win + V para colar qualquer texto ou print copiado antes.",
+    changes: ["HKCU\\Software\\Microsoft\\Clipboard: EnableClipboardHistory = 1"],
+  },
+  {
+    id: "end-task-taskbar",
+    name: "Botão \"Finalizar tarefa\" na Barra de Tarefas (Win 11)",
+    category: "Interface",
+    risk: "Seguro",
+    needsAdmin: false,
+    reversible: true,
+    impact: "Visual",
+    recommended: true,
+    description:
+      "Adiciona a opção \"Finalizar tarefa\" direto no clique direito do ícone na barra — mata jogos/apps travados sem abrir o Gerenciador de Tarefas.",
+    changes: ["HKCU\\...\\Explorer\\Advanced\\TaskbarDeveloperSettings: TaskbarEndTask = 1"],
+  },
+  {
+    id: "numlock-on-boot",
+    name: "Ativar NumLock automaticamente ao ligar",
+    category: "Interface",
+    risk: "Seguro",
+    needsAdmin: false,
+    reversible: true,
+    impact: "Visual",
+    description:
+      "Mantém o teclado numérico (NumLock) ligado automaticamente sempre que você faz login no Windows.",
+    changes: ["HKCU\\Control Panel\\Keyboard: InitialKeyboardIndicators = 2"],
+  },
 
   // ───────────── Privacidade ─────────────
+  {
+    id: "disable-lockscreen-tips",
+    name: "Remover notícias e dicas da Tela de Bloqueio",
+    category: "Privacidade",
+    risk: "Seguro",
+    needsAdmin: false,
+    reversible: true,
+    impact: "Visual",
+    description:
+      "Deixa a tela de bloqueio limpa, sem curiosidades, sugestões e anúncios da Microsoft.",
+    changes: [
+      "HKCU\\...\\ContentDeliveryManager: RotatingLockScreenEnabled = 0, RotatingLockScreenOverlayEnabled = 0, SubscribedContent-338387Enabled = 0",
+    ],
+  },
+  {
+    id: "disable-copilot",
+    name: "Desativar botão e painel do Copilot",
+    category: "Privacidade",
+    risk: "Seguro",
+    needsAdmin: false,
+    reversible: true,
+    impact: "Baixo",
+    description:
+      "Remove o botão do Windows Copilot da barra de tarefas e desativa a abertura acidental do painel lateral.",
+    changes: [
+      "HKCU\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot: TurnOffWindowsCopilot = 1",
+      "HKCU\\...\\Explorer\\Advanced: ShowCopilotButton = 0",
+    ],
+  },
   {
     id: "disable-telemetry",
     name: "Desativar telemetria do Windows",

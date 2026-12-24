@@ -22,6 +22,13 @@ function SetReg($p, $n, $v, $t = 'DWord') {
   New-ItemProperty -LiteralPath $p -Name $n -Value $v -PropertyType $t -Force | Out-Null
 }
 function DelReg($p, $n) { Remove-ItemProperty -LiteralPath $p -Name $n -ErrorAction SilentlyContinue }
+function BroadcastSetting($area = 'ImmersiveColorSet') {
+  try {
+    Add-Type -Namespace ForgeNotify -Name Native -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);' -ErrorAction SilentlyContinue
+    $res = [UIntPtr]::Zero
+    [void][ForgeNotify.Native]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, $area, 2, 1000, [ref]$res)
+  } catch {}
+}
 "#;
 
 const POWER_HIGH_PERF: &str = r#"
@@ -183,6 +190,28 @@ SetReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BackgroundAppGl
 Write-Output 'Apps em segundo plano liberados novamente.'
 "#.into(),
 
+        ("disable-sticky-keys", false) => r#"
+SetReg 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags' '506' 'String'
+SetReg 'HKCU:\Control Panel\Accessibility\ToggleKeys' 'Flags' '58' 'String'
+SetReg 'HKCU:\Control Panel\Accessibility\Keyboard Response' 'Flags' '122' 'String'
+Write-Output 'Teclas de Aderência (Shift 5x) e atalhos de acessibilidade desativados.'
+"#.into(),
+        ("disable-sticky-keys", true) => r#"
+SetReg 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags' '510' 'String'
+SetReg 'HKCU:\Control Panel\Accessibility\ToggleKeys' 'Flags' '62' 'String'
+SetReg 'HKCU:\Control Panel\Accessibility\Keyboard Response' 'Flags' '126' 'String'
+Write-Output 'Teclas de Aderência restauradas ao padrão do Windows.'
+"#.into(),
+
+        ("audio-no-ducking", false) => r#"
+SetReg 'HKCU:\Software\Microsoft\Multimedia\Audio' 'UserDuckingPreference' 3
+Write-Output 'Windows configurado para NÃO reduzir o volume em chamadas (Discord/VOIP).'
+"#.into(),
+        ("audio-no-ducking", true) => r#"
+SetReg 'HKCU:\Software\Microsoft\Multimedia\Audio' 'UserDuckingPreference' 1
+Write-Output 'Redução automática de volume em chamadas restaurada (80%).'
+"#.into(),
+
         // ───────────── Rede & Latência ─────────────
         ("network-no-nagle", false) => r#"
 Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces' | ForEach-Object {
@@ -240,19 +269,86 @@ Write-Output 'Atraso de inicialização padrão restaurado.'
 $p = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 SetReg $p 'AppsUseLightTheme' 0
 SetReg $p 'SystemUsesLightTheme' 0
-Write-Output 'Modo escuro aplicado.'
+BroadcastSetting 'ImmersiveColorSet'
+Write-Output 'Modo escuro global aplicado.'
 "#.into(),
         ("dark-mode", true) => r#"
 $p = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 SetReg $p 'AppsUseLightTheme' 1
 SetReg $p 'SystemUsesLightTheme' 1
+BroadcastSetting 'ImmersiveColorSet'
 Write-Output 'Modo claro restaurado.'
 "#.into(),
 
         ("taskbar-left", false) => r#"SetReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAl' 0; Write-Output 'Barra de tarefas à esquerda.'"#.into(),
         ("taskbar-left", true) => r#"SetReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAl' 1; Write-Output 'Barra de tarefas centralizada.'"#.into(),
 
+        ("classic-context-menu", false) => r#"
+$k = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
+if (-not (Test-Path -LiteralPath $k)) { New-Item -Path $k -Force | Out-Null }
+Set-ItemProperty -LiteralPath $k -Name '(default)' -Value ''
+Write-Output 'Menu de contexto clássico ativado (sem "Mostrar mais opções"; reinicie o Explorer/PC para aplicar).'
+"#.into(),
+        ("classic-context-menu", true) => r#"
+Remove-Item -LiteralPath 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}' -Recurse -Force -ErrorAction SilentlyContinue
+Write-Output 'Menu de contexto padrão do Windows 11 restaurado.'
+"#.into(),
+
+        ("clean-taskbar-win11", false) => r#"
+$adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+SetReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'SearchboxTaskbarMode' 1
+SetReg $adv 'TaskbarDa' 0
+SetReg $adv 'TaskbarMn' 0
+SetReg $adv 'ShowTaskViewButton' 0
+Write-Output 'Barra de tarefas limpa (Widgets, Chat e Visão de Tarefas ocultos; busca compacta).'
+"#.into(),
+        ("clean-taskbar-win11", true) => r#"
+$adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+SetReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'SearchboxTaskbarMode' 2
+SetReg $adv 'TaskbarDa' 1
+SetReg $adv 'TaskbarMn' 1
+SetReg $adv 'ShowTaskViewButton' 1
+Write-Output 'Elementos padrão da barra de tarefas restaurados.'
+"#.into(),
+
+        ("explorer-this-pc", false) => r#"SetReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'LaunchTo' 1; Write-Output 'Explorador de Arquivos configurado para abrir em Este Computador.'"#.into(),
+        ("explorer-this-pc", true) => r#"SetReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'LaunchTo' 2; Write-Output 'Explorador restaurado para abrir em Início.'"#.into(),
+
+        ("clipboard-history-on", false) => r#"SetReg 'HKCU:\Software\Microsoft\Clipboard' 'EnableClipboardHistory' 1; Write-Output 'Histórico da Área de Transferência (Win + V) ativado.'"#.into(),
+        ("clipboard-history-on", true) => r#"SetReg 'HKCU:\Software\Microsoft\Clipboard' 'EnableClipboardHistory' 0; Write-Output 'Histórico da Área de Transferência desativado.'"#.into(),
+
+        ("end-task-taskbar", false) => r#"SetReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings' 'TaskbarEndTask' 1; Write-Output 'Botão "Finalizar tarefa" ativado no clique direito da Barra de Tarefas.'"#.into(),
+        ("end-task-taskbar", true) => r#"SetReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings' 'TaskbarEndTask' 0; Write-Output 'Botão "Finalizar tarefa" removido da Barra de Tarefas.'"#.into(),
+
+        ("numlock-on-boot", false) => r#"SetReg 'HKCU:\Control Panel\Keyboard' 'InitialKeyboardIndicators' '2' 'String'; Write-Output 'NumLock configurado para iniciar ligado.'"#.into(),
+        ("numlock-on-boot", true) => r#"SetReg 'HKCU:\Control Panel\Keyboard' 'InitialKeyboardIndicators' '0' 'String'; Write-Output 'NumLock restaurado para padrão do sistema.'"#.into(),
+
         // ───────────── Privacidade ─────────────
+        ("disable-lockscreen-tips", false) => r#"
+$c = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+SetReg $c 'SubscribedContent-338387Enabled' 0
+SetReg $c 'RotatingLockScreenEnabled' 0
+SetReg $c 'RotatingLockScreenOverlayEnabled' 0
+Write-Output 'Dicas, notícias e curiosidades da Tela de Bloqueio desativadas.'
+"#.into(),
+        ("disable-lockscreen-tips", true) => r#"
+$c = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+SetReg $c 'SubscribedContent-338387Enabled' 1
+SetReg $c 'RotatingLockScreenEnabled' 1
+SetReg $c 'RotatingLockScreenOverlayEnabled' 1
+Write-Output 'Dicas da Tela de Bloqueio restauradas.'
+"#.into(),
+
+        ("disable-copilot", false) => r#"
+SetReg 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1
+SetReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowCopilotButton' 0
+Write-Output 'Botão e painel do Copilot desativados.'
+"#.into(),
+        ("disable-copilot", true) => r#"
+DelReg 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot'
+SetReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowCopilotButton' 1
+Write-Output 'Copilot restaurado ao padrão.'
+"#.into(),
         ("disable-bing-search", false) => r#"SetReg 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 1; Write-Output 'Busca Bing/Web do Menu Iniciar desativada.'"#.into(),
         ("disable-bing-search", true) => r#"DelReg 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions'; Write-Output 'Sugestões de busca restauradas.'"#.into(),
 
@@ -397,6 +493,16 @@ O 'disable-bing-search' ((V 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'
 O 'disable-ads' ((V 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'SystemPaneSuggestionsEnabled') -eq 0)
 O 'disable-telemetry' ((V 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry') -eq 0)
 O 'disable-hibernation' (-not (Get-Item -LiteralPath "$env:SystemDrive\hiberfil.sys" -Force -ErrorAction SilentlyContinue))
+O 'classic-context-menu' (Test-Path -LiteralPath 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32')
+O 'clean-taskbar-win11' (((V $adv 'TaskbarDa') -eq 0) -and ((V $adv 'ShowTaskViewButton') -eq 0))
+O 'explorer-this-pc' ((V $adv 'LaunchTo') -eq 1)
+O 'clipboard-history-on' ((V 'HKCU:\Software\Microsoft\Clipboard' 'EnableClipboardHistory') -eq 1)
+O 'end-task-taskbar' ((V 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings' 'TaskbarEndTask') -eq 1)
+O 'numlock-on-boot' ((V 'HKCU:\Control Panel\Keyboard' 'InitialKeyboardIndicators') -match '2|2147483650')
+O 'disable-sticky-keys' ((V 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags') -eq '506')
+O 'audio-no-ducking' ((V 'HKCU:\Software\Microsoft\Multimedia\Audio' 'UserDuckingPreference') -eq 3)
+O 'disable-lockscreen-tips' ((V 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'RotatingLockScreenOverlayEnabled') -eq 0)
+O 'disable-copilot' (((V 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot') -eq 1) -or ((V $adv 'ShowCopilotButton') -eq 0))
 "#;
     let mut out = HashMap::new();
     let Ok(output) = Command::new("powershell")
@@ -414,4 +520,40 @@ O 'disable-hibernation' (-not (Get-Item -LiteralPath "$env:SystemDrive\hiberfil.
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tweaks_state_and_monitors_smoke() {
+        let state = get_tweaks_state();
+        println!("TWEAKS_STATE ({} keys): {:?}", state.len(), state);
+        for key in [
+            "dark-mode",
+            "classic-context-menu",
+            "clean-taskbar-win11",
+            "explorer-this-pc",
+            "clipboard-history-on",
+            "end-task-taskbar",
+            "numlock-on-boot",
+            "disable-sticky-keys",
+            "audio-no-ducking",
+            "disable-lockscreen-tips",
+            "disable-copilot",
+        ] {
+            assert!(state.contains_key(key), "Missing tweak state key: {}", key);
+            assert!(script_for(key, false).is_some(), "Missing apply script for {}", key);
+            assert!(script_for(key, true).is_some(), "Missing revert script for {}", key);
+        }
+
+        let mons = crate::display_nvidia::list_monitors_refresh_rates();
+        println!("MONITORS ({}): {:?}", mons.len(), mons);
+        assert!(!mons.is_empty(), "Expected at least one active monitor");
+        for m in &mons {
+            assert!(m.width > 0 && m.height > 0);
+            assert!(m.max_hz >= m.current_hz);
+        }
+    }
 }

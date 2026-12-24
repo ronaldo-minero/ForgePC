@@ -3,6 +3,7 @@ import type { TabId } from "../types";
 /** Ordem padrão das abas. A ordem real vem do perfil (Configurações → Interface). */
 export const TAB_ORDER: TabId[] = [
   "overview",
+  "postformat",
   "storage",
   "apps",
   "games",
@@ -18,6 +19,11 @@ export const TAB_META: Record<TabId, { label: string; hint: string; keywords: st
     label: "Hardware & Início",
     hint: "CPU, GPU, RAM, discos, periféricos e drivers recomendados",
     keywords: "hardware inicio cpu gpu placa mae ram memoria disco periferico metricas temperatura preset",
+  },
+  postformat: {
+    label: "Pós-Formatação",
+    hint: "Assistente passo a passo: visual, tela, tweaks, drivers, apps e configs",
+    keywords: "pos formatacao acabei de formatar assistente wizard steps passo a passo modo escuro monitor hz apps setup rapido",
   },
   storage: {
     label: "Armazenamento",

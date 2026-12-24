@@ -24,7 +24,7 @@ use models::{
     ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, DriverBiosScanReport,
     FivemCacheStatus, FivemGraphicsStatus, FivemKeybindsStatus, FivemPluginStatus, GameModAction,
     HardwareInfo, HeavyProcess, KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MedalConfig, MedalStatus,
-    PeripheralBatteries, PortablePaths, QuickModeResult, RamCleanResult, ReShadeConfig, ReShadeStatus,
+    MonitorDisplayInfo, PeripheralBatteries, PortablePaths, QuickModeResult, RamCleanResult, ReShadeConfig, ReShadeStatus,
     SelfUpdateInfo, StartupItem, StorageDeleteResult, StorageDriveInfo, StorageSubtreeResponse,
     TaskResult, UserProfile, ValorantDisplayStatus, WingetUpgradeItem,
 };
@@ -359,6 +359,24 @@ async fn switch_primary_resolution(
 }
 
 #[tauri::command]
+fn list_monitors_refresh_rates() -> Vec<MonitorDisplayInfo> {
+    display_nvidia::list_monitors_refresh_rates()
+}
+
+#[tauri::command]
+async fn apply_max_refresh_rate(app: AppHandle, device_name: Option<String>) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        display_nvidia::apply_max_refresh_rate(&app, device_name.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
 fn open_nvidia_control_panel() -> Result<(), String> {
     display_nvidia::open_nvidia_control_panel()
 }
@@ -366,6 +384,16 @@ fn open_nvidia_control_panel() -> Result<(), String> {
 #[tauri::command]
 fn get_live_perf_snapshot() -> LivePerfSnapshot {
     perf_monitor::get_live_perf_snapshot()
+}
+
+#[tauri::command]
+fn get_perf_history() -> Vec<LivePerfSnapshot> {
+    perf_monitor::get_perf_history()
+}
+
+#[tauri::command]
+fn clear_perf_history() {
+    perf_monitor::clear_perf_history()
 }
 
 #[tauri::command]
@@ -917,8 +945,12 @@ pub fn run() {
             setup_nvidia_1568_and_fullscreen,
             setup_nvidia_custom_resolution,
             switch_primary_resolution,
+            list_monitors_refresh_rates,
+            apply_max_refresh_rate,
             open_nvidia_control_panel,
             get_live_perf_snapshot,
+            get_perf_history,
+            clear_perf_history,
             start_perf_stream,
             stop_perf_stream,
             optimize_ram_now,

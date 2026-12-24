@@ -1,6 +1,6 @@
 [package]
 name = "forgepc"
-version = "1.3.0"
+version = "1.4.0"
 description = "ForgePC - Hub portatil pos-formatacao para Windows"
 authors = ["Ronaldo Minero"]
 edition = "2021"

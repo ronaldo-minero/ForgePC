@@ -1,6 +1,7 @@
 import {
   Activity,
   ChevronDown,
+  ChevronUp,
   CircleAlert,
   CircleCheck,
   CircleMinus,
@@ -9,6 +10,7 @@ import {
   Gamepad2,
   Gauge,
   Globe,
+  HardDrive,
   Info,
   ListChecks,
   Lock,
@@ -31,11 +33,11 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TWEAKS_CATALOG } from "../data/defaultProfile";
+import { usePerfMonitor } from "../lib/perfMonitorContext";
 import {
   applyDnsServers,
   endProcessByName,
   getActiveDns,
-  getLivePerfSnapshot,
   getTweaksState,
   listHeavyProcesses,
   listStartupItems,
@@ -43,7 +45,6 @@ import {
   resetDnsDhcp,
   runDnsBenchmark,
   runQuickMode,
-  subscribePerfStream,
   toggleStartupItem,
 } from "../lib/tauriBridge";
 import type {
@@ -51,13 +52,14 @@ import type {
   DnsBenchResult,
   HardwareInfo,
   HeavyProcess,
-  LivePerfSnapshot,
   QuickModeResult,
   StartupItem,
   TweakDefinition,
 } from "../types";
+import { MetricInspectorPanel, type MetricKind } from "./MetricInspectorPanel";
 import { SpotlightCard } from "./SpotlightCard";
 import { TabEyebrow } from "./TabEyebrow";
+import { MiniSparkline } from "./TelemetryChart";
 
 interface TweaksTabProps {
   appliedTweaks: string[];
@@ -72,9 +74,6 @@ interface TweaksTabProps {
 
 type SubTabId = "tweaks" | "processes" | "startup" | "dns";
 type QuickMode = "unfreeze" | "game" | "game-off" | "clean";
-
-/** Intervalo do monitor em tempo real (ms). */
-const PERF_STREAM_MS = 1000;
 
 const CATEGORIES = [
   "Todos",
@@ -100,7 +99,14 @@ function fmtMb(mb: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
 
-/** Barra + número de um recurso do monitor ao vivo. */
+function fmtSpeed(v?: number | null): string {
+  if (v == null || !Number.isFinite(v)) return "--";
+  if (v >= 1000) return `${(v / 1024).toFixed(1)} GB/s`;
+  if (v >= 10) return `${v.toFixed(0)} MB/s`;
+  return `${v.toFixed(1)} MB/s`;
+}
+
+/** Barra + sparkline + número de um recurso do monitor ao vivo. */
 function MetricCard({
   icon: Icon,
   label,
@@ -108,6 +114,9 @@ function MetricCard({
   pct,
   left,
   right,
+  sparkValues,
+  sparkColor,
+  sparkMaxY,
   active,
   danger,
   onClick,
@@ -118,6 +127,9 @@ function MetricCard({
   pct: number;
   left: string;
   right?: string;
+  sparkValues: (number | null | undefined)[];
+  sparkColor: string;
+  sparkMaxY?: number;
   active: boolean;
   danger: boolean;
   onClick: () => void;
@@ -126,43 +138,41 @@ function MetricCard({
     <button
       type="button"
       onClick={onClick}
-      className={`text-left rounded-xl p-4 space-y-3 border transition-all cursor-pointer ${
+      aria-expanded={active}
+      className={`text-left rounded-xl p-4 space-y-2.5 border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-white/75 focus-visible:outline-offset-2 ${
         active
-          ? "bg-white/[0.07] border-white/40"
+          ? "bg-white/[0.075] border-white/45 shadow-[0_0_24px_rgba(255,255,255,0.06)]"
           : danger
             ? "bg-[#0d0a0a] border-white/30 hover:border-white/50"
             : "bg-[#070708] border-white/[0.09] hover:border-white/25"
       }`}
     >
-      <div className="flex items-center justify-between">
-        <span className="text-[10.5px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-mono-code uppercase tracking-[0.14em] text-zinc-500 flex items-center gap-1.5">
           <Icon className="w-3.5 h-3.5 text-zinc-400" />
           {label}
         </span>
-        <span className="text-xl font-semibold font-mono-code tracking-tight text-white tabular-nums">{value}</span>
+        <span className="text-lg font-semibold font-mono-code tracking-tight text-white tabular-nums">{value}</span>
       </div>
-      <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+
+      <MiniSparkline values={sparkValues} color={sparkColor} minY={0} maxY={sparkMaxY} height={24} />
+
+      <div className="h-1 rounded-full bg-white/[0.08] overflow-hidden">
         <div
           className={`h-full w-full origin-left rounded-full transition-transform duration-300 ease-out will-change-transform ${
-            danger ? "bg-white" : "bg-white/80"
+            danger ? "bg-amber-300" : "bg-white/80"
           }`}
           style={{ transform: `scaleX(${Math.min(100, Math.max(0, pct)) / 100})` }}
         />
       </div>
-      <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-500 gap-2 tabular-nums">
+      <div className="flex items-center justify-between text-[10.5px] font-mono-code text-zinc-500 gap-2 tabular-nums">
         <span className="truncate">{left}</span>
-        {right && <span className="text-zinc-300 shrink-0">{right}</span>}
+        <span className={`shrink-0 inline-flex items-center gap-1 ${active ? "text-white" : "text-zinc-300"}`}>
+          {right && <span>{right}</span>}
+          {active ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3 text-zinc-500" />}
+        </span>
       </div>
     </button>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <div className="text-[10px] text-zinc-500 uppercase">{label}</div>
-      <div className="text-sm text-white font-semibold mt-0.5 tabular-nums">{value}</div>
-    </div>
   );
 }
 
@@ -189,10 +199,10 @@ export function TweaksTab({
   // Estado REAL dos ajustes, lido do Windows (e não só o que o app "lembra").
   const [sysState, setSysState] = useState<Record<string, boolean> | null>(null);
 
-  // Monitor leve em tempo real
-  const [perf, setPerf] = useState<LivePerfSnapshot | null>(null);
-  const [paused, setPaused] = useState(false);
-  const [expandedMetric, setExpandedMetric] = useState<"ram" | "cpu" | "gpu" | null>(null);
+  // Monitor leve em tempo real (compartilhado entre abas com histórico)
+  const { latest: perf, history: perfHistory, paused, togglePaused, sampleNow: pollPerf } =
+    usePerfMonitor();
+  const [expandedMetric, setExpandedMetric] = useState<MetricKind | null>(null);
 
   // Modos rápidos
   const [quickRunning, setQuickRunning] = useState<QuickMode | null>(null);
@@ -251,47 +261,19 @@ export function TweaksTab({
     wasBusy.current = isBusy;
   }, [isBusy, refreshTweakState]);
 
-  const pollPerf = useCallback(async () => {
-    if (document.visibilityState !== "visible") return;
-    try {
-      setPerf(await getLivePerfSnapshot());
-    } catch {
-      // ignore transient read error
-    }
-  }, []);
-
-  // Tempo real: o backend envia uma leitura por segundo. Só roda com esta aba aberta, a janela
-  // visível e o monitor não pausado (para ao minimizar e volta sozinho).
-  useEffect(() => {
-    if (paused) return;
-    let stop: (() => void) | null = null;
-    let cancelled = false;
-
-    const start = () => {
-      if (stop || document.visibilityState !== "visible") return;
-      const pending = subscribePerfStream(setPerf, PERF_STREAM_MS);
-      stop = () => {
-        void pending.then((fn) => fn());
-      };
-      pending.catch(() => {
-        stop = null;
-      });
-      if (cancelled) halt();
-    };
-    const halt = () => {
-      stop?.();
-      stop = null;
-    };
-    const handleVis = () => (document.visibilityState === "visible" ? start() : halt());
-
-    start();
-    document.addEventListener("visibilitychange", handleVis);
-    return () => {
-      cancelled = true;
-      halt();
-      document.removeEventListener("visibilitychange", handleVis);
-    };
-  }, [paused]);
+  const sparkSeries = useMemo(
+    () => ({
+      ram: perfHistory.map((h) => h.ramPercent),
+      cpu: perfHistory.map((h) => h.cpuPercent),
+      gpu: perfHistory.map((h) => h.gpuPercent),
+      disk: perfHistory.map((h) =>
+        h.diskReadMbps != null || h.diskWriteMbps != null
+          ? (h.diskReadMbps ?? 0) + (h.diskWriteMbps ?? 0)
+          : h.diskActivePercent
+      ),
+    }),
+    [perfHistory]
+  );
 
   const loadStartup = useCallback(async () => {
     setLoadingStartup(true);
@@ -680,20 +662,23 @@ export function TweaksTab({
       {/* MONITOR AO VIVO */}
       <SpotlightCard className="rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <Activity className="w-4 h-4 text-white" />
             <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-white">Monitor em tempo real</h2>
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-[10px] font-mono-code text-zinc-300">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  paused ? "bg-zinc-500" : "bg-white shadow-[0_0_6px_rgba(255,255,255,0.7)]"
+                  paused ? "bg-zinc-500" : "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]"
                 }`}
               />
               {paused ? "PAUSADO" : "AO VIVO"}
             </span>
+            <span className="text-[11px] text-zinc-500 hidden sm:inline">
+              Clique em um card para abrir a evolução no tempo e detalhes
+            </span>
           </div>
           <button
-            onClick={() => setPaused((p) => !p)}
+            onClick={togglePaused}
             className="btn-mono-secondary flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer"
           >
             {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
@@ -701,14 +686,17 @@ export function TweaksTab({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           <MetricCard
             icon={MemoryStick}
             label="Memória RAM"
             value={perf ? `${ramPct.toFixed(1)}%` : "--"}
             pct={ramPct}
             left={perf ? `${fmtGb(perf.ramUsedMb)} / ${fmtGb(perf.ramTotalMb)} GB` : "Lendo..."}
-            right={perf ? `${fmtGb(perf.ramAvailableMb)} GB livres` : undefined}
+            right={perf ? `${fmtGb(perf.ramAvailableMb)}G livres` : undefined}
+            sparkValues={sparkSeries.ram}
+            sparkColor="#38bdf8"
+            sparkMaxY={100}
             active={expandedMetric === "ram"}
             danger={ramPct >= 85}
             onClick={() => setExpandedMetric((c) => (c === "ram" ? null : "ram"))}
@@ -726,6 +714,9 @@ export function TweaksTab({
                   ? `${(perf.cpuFreqMhz / 1000).toFixed(2)} GHz`
                   : undefined
             }
+            sparkValues={sparkSeries.cpu}
+            sparkColor="#ffffff"
+            sparkMaxY={100}
             active={expandedMetric === "cpu"}
             danger={cpuPct >= 90}
             onClick={() => setExpandedMetric((c) => (c === "cpu" ? null : "cpu"))}
@@ -740,53 +731,45 @@ export function TweaksTab({
                 ? `VRAM ${fmtGb(perf.vramUsedMb)} / ${fmtGb(perf.vramTotalMb)} GB`
                 : (hardware?.gpus?.[0]?.name ?? "NVIDIA NVAPI")
             }
-            right={perf?.gpuTempC != null ? `${perf.gpuTempC}°C` : undefined}
+            right={
+              perf?.gpuTempC != null
+                ? `${perf.gpuTempC}°C${perf.gpuPowerW != null ? ` · ${Math.round(perf.gpuPowerW)}W` : ""}`
+                : undefined
+            }
+            sparkValues={sparkSeries.gpu}
+            sparkColor="#a78bfa"
+            sparkMaxY={100}
             active={expandedMetric === "gpu"}
             danger={(gpuPct ?? 0) >= 98}
             onClick={() => setExpandedMetric((c) => (c === "gpu" ? null : "gpu"))}
           />
+          <MetricCard
+            icon={HardDrive}
+            label="Discos (I/O)"
+            value={perf?.diskActivePercent != null ? `${perf.diskActivePercent.toFixed(0)}%` : "--"}
+            pct={perf?.diskActivePercent ?? 0}
+            left={
+              perf?.diskReadMbps != null || perf?.diskWriteMbps != null
+                ? `L ${fmtSpeed(perf.diskReadMbps)} · E ${fmtSpeed(perf.diskWriteMbps)}`
+                : "Lendo I/O..."
+            }
+            right={perf?.diskLatencyMs != null ? `${perf.diskLatencyMs.toFixed(1)}ms` : undefined}
+            sparkValues={sparkSeries.disk}
+            sparkColor="#34d399"
+            active={expandedMetric === "disks"}
+            danger={(perf?.diskActivePercent ?? 0) >= 90}
+            onClick={() => setExpandedMetric((c) => (c === "disks" ? null : "disks"))}
+          />
         </div>
 
-        {expandedMetric && perf && (
-          <div className="rounded-xl bg-[#050506] border border-white/[0.1] p-3.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs font-mono-code animate-view-enter">
-            {expandedMetric === "cpu" && (
-              <>
-                <Stat label="Temperatura CPU" value={perf.cpuTempC != null ? `${perf.cpuTempC.toFixed(0)}°C` : "N/D (ACPI)"} />
-                <Stat label="Clock atual" value={perf.cpuFreqMhz ? `${(perf.cpuFreqMhz / 1000).toFixed(2)} GHz` : "--"} />
-                <Stat label="Processos" value={String(perf.processCount)} />
-                <Stat label="Threads" value={String(perf.threadCount)} />
-                <Stat
-                  label="Tempo ligado"
-                  value={`${Math.floor(perf.uptimeSecs / 3600)}h ${Math.floor((perf.uptimeSecs % 3600) / 60)}m`}
-                />
-              </>
-            )}
-            {expandedMetric === "ram" && (
-              <>
-                <Stat label="Em uso" value={`${fmtGb(perf.ramUsedMb)} GB (${perf.ramPercent.toFixed(1)}%)`} />
-                <Stat label="Disponível" value={`${fmtGb(perf.ramAvailableMb)} GB`} />
-                <Stat label="Cache do sistema" value={`${fmtGb(perf.ramCacheMb)} GB`} />
-                <Stat label="Commit usado" value={`${fmtGb(perf.ramCommitUsedMb)} / ${fmtGb(perf.ramCommitLimitMb)} GB`} />
-                <Stat label="Total físico" value={`${fmtGb(perf.ramTotalMb)} GB`} />
-              </>
-            )}
-            {expandedMetric === "gpu" && (
-              <>
-                <Stat label="Temperatura GPU" value={perf.gpuTempC != null ? `${perf.gpuTempC}°C` : "--"} />
-                <Stat label="Clock GPU" value={perf.gpuCoreMhz ? `${perf.gpuCoreMhz} MHz` : "--"} />
-                <Stat label="Clock VRAM" value={perf.gpuMemMhz ? `${perf.gpuMemMhz} MHz` : "--"} />
-                <Stat label="Ventoinha" value={perf.gpuFanRpm != null ? `${perf.gpuFanRpm} RPM` : "--"} />
-                <Stat
-                  label="VRAM"
-                  value={
-                    perf.vramUsedMb != null && perf.vramTotalMb != null
-                      ? `${fmtGb(perf.vramUsedMb)} / ${fmtGb(perf.vramTotalMb)} GB`
-                      : "--"
-                  }
-                />
-              </>
-            )}
-          </div>
+        {expandedMetric && (
+          <MetricInspectorPanel
+            embedded
+            kind={expandedMetric}
+            hardware={hardware}
+            onClose={() => setExpandedMetric(null)}
+            onSwitchKind={(next) => setExpandedMetric(next)}
+          />
         )}
       </SpotlightCard>
 
