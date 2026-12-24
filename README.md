@@ -1,31 +1,66 @@
 # ForgePC
 
-Hub portátil pós-formatação para Windows em um único executável (Tauri v2 + Rust + React + TypeScript + Tailwind CSS).
+Hub portátil pós-formatação, manutenção e otimização para Windows em um único executável leve (~7,25 MB), construído com **Tauri v2 + Rust + React 19 + TypeScript + Tailwind CSS v4**.
+
+Todos os dados do usuário (perfil, downloads, backups e plugins) ficam armazenados de forma portátil em `ForgePC_Data/` ao lado de `ForgePC.exe`, com **auto-atualização automática via GitHub Releases**.
+
+---
 
 ## Principais Recursos
 
-- **Radar de Hardware:** detecta CPU, GPU (+ VRAM real), placa-mãe, discos e periféricos USB com recomendações automáticas de drivers.
-- **Aplicativos Sempre Atualizados:** instala apps via `winget`, GitHub Releases e links oficiais, com opção de pasta de instalação personalizada (e fallback automático) e verificação real pós-instalação.
-- **Jogos & Mods (GTA V / FiveM e VALORANT):**
-  - Troca rápida de gráficos no FiveM (2K ULTRA / FULL HD LOW) com injeção automática da GPU em `gta5_settings.xml`.
-  - Instalação/remoção de mods gráficos, mod de som (com backup automático), limpeza de cache e configurador completo de ReShade.
-  - Configuração nativa de resolução personalizada (`1568x1080`) e modo Tela Cheia na NVIDIA para VALORANT.
-- **Arquivos & Dotfiles:** backup e aplicação de configurações (incluindo Vencord).
-- **Otimização ao Vivo:** monitor leve de CPU/RAM/GPU, limpeza de memória RAM e pastas temporárias, Gerenciador de Inicialização e Benchmark DNS.
-- **Atualizador:** verificação e atualização de pacotes via `winget upgrade`.
+- **Hardware & Início:** diagnóstico completo de CPU, GPU (+ VRAM real de 64 bits), placa-mãe, RAM, discos e periféricos USB/wireless (com nível de bateria na barra de título e notificações nativas do Windows), gráficos de telemetria ao vivo, recomendações automáticas de drivers e presets rápidos.
+- **Pós-Formatação (Assistente em 7 etapas):** fluxo guiado para PC recém-formatado cobrindo tema/visual, taxa de atualização máxima dos monitores (Hz), tweaks essenciais, drivers, instalação de apps e configurações iniciais.
+- **Armazenamento (estilo SpaceSniffer):** scanner paralelo nativo em Rust com mapa visual **Squarified Treemap** aninhado em tempo real, filtros rápidos, maiores arquivos, proteção contra exclusão de pastas críticas do Windows e limpeza segura (Lixeira ou permanente).
+- **Aplicativos Sempre Atualizados:** instalação em lote via `winget`, GitHub Releases e links diretos, com pasta de instalação personalizável e detecção real do que já está instalado.
+- **Jogos & Mods (GTA V / FiveM, VALORANT e Medal.tv):**
+  - **FiveM / GTA V:** presets gráficos (2K Ultra / Full HD Low) com injeção automática da GPU em `gta5_settings.xml`, pacotes gráficos KS (IKSI/IKSM), mod de som com backup/restauração, limpeza de cache, configurador de **ReShade** e editor de keybinds (`user.xml` / `fivem.cfg`).
+  - **VALORANT:** criação nativa de resoluções esticadas na NVIDIA (`1568x1080`, `1024`, `1100`) e configuração de Tela Cheia.
+  - **Medal.tv:** editor direto do banco SQLite do Medal (atalho e duração do clipe, faixas de áudio, qualidade, pasta de clipes, Discord RPC) com backup automático antes de gravar.
+- **Addons & Dotfiles:** backup e aplicação automatizada de arquivos de configuração (como Vencord, VS Code e Git).
+- **Skills de IA:** catálogo e instalador de skills/prompts para agentes de IA (Antigravity, Claude Code, Cursor, etc.).
+- **Otimização:** modos rápidos de 1 clique (*Destravar*, *Modo Jogo*, *Limpeza Profunda*), tweaks reversíveis do Windows, encerramento seguro de processos pesados, limpeza de RAM/Temp, Gerenciador de Inicialização e Benchmark/Troca de DNS.
+- **Ajustes Verificados (Windows & `.ini`/`.conf`):**
+  - **12 otimizações reais de Windows** sem degradação visual ou de usabilidade perceptível (ex.: animações não essenciais via `VisualFXSetting=3` + `SystemParametersInfo` preservando ClearType, miniaturas e arraste de janelas; GameDVR; HAGS; suspensão seletiva USB em AC; FTH; `SysMain` com guardrail estrito de SSD/NVMe; Delivery Optimization; mouse 1:1; Fast Startup).
+  - **4 configurações seguras de jogos/engines** (`Engine.ini` PSO/loading assíncrono, `Engine.ini` pool de streaming ajustado à VRAM real, `Input.ini` Raw Mouse Input e `dxvk.conf` com fila mínima de frames), com descoberta automática de alvos, merge não destrutivo, backup `.forgepc.bak` e reversão em 1 clique.
+  - Referências explícitas de fontes técnicas internacionais (Blur Busters, ElevenForum, Microsoft Learn, `valleyofdoom/PC-Tuning`, `djdallmann/GamingPCSetup`, `BoringBoredom/PC-Optimization-Hub`, `r/OptimizedGaming`, Epic Games Docs, PCGamingWiki e `doitsujin/dxvk`) e lista transparente de mitos/placebos descartados.
+- **Drivers & Updates:** auto-atualizador do ForgePC (com verificação SHA-256 e rollback), verificador de BIOS/UEFI (Windows Update Firmware Capsule + API oficial ASUS), drivers oficiais (NVIDIA WHQL + Windows Update Agent) e atualizador `winget`.
+- **Configurações:** alertas nativos de bateria para periféricos sem fio, reordenação personalizada das abas na barra lateral, gerenciamento do plugin sob demanda do FiveM (`fivem_pack.zip`) e atalhos para as pastas portáteis.
 
-## Desenvolvimento
+---
+
+## Desenvolvimento e Testes
+
+Requisitos: **Node.js 20+**, **Rust (`cargo`)** e **WebView2 Runtime** (Windows 10/11).
 
 ```powershell
+# Instalar dependências do frontend
 npm install
+
+# Rodar o aplicativo em modo desenvolvimento
 npm run tauri dev
+
+# Validar compilação e testes automatizados (frontend + Rust)
+npm run build
+npm test
+cargo test --manifest-path "src-tauri/Cargo.toml" --lib
 ```
 
-## Build de Produção
+## Build de Produção e Empacotamento
 
 ```powershell
-npx tauri build --no-bundle
-.\scripts\pack-exe.ps1
+npm run tauri -- build
+powershell -ExecutionPolicy Bypass -File ".\scripts\pack-exe.ps1" -Notes "Resumo da versão"
 ```
 
-> Nota: `ForgePC.exe` (~427 MB) e o pacote de assets `src-tauri/assets/fivem/ks_graphic_v3.zip` (~421 MB) são ignorados no Git pelo limite de 100 MB do GitHub. Publique o `ForgePC.exe` em **GitHub Releases**.
+O script gera `ForgePC.exe` (modo leve ~7,25 MB por padrão) e o manifesto `latest.json` para publicação em **GitHub Releases**. O pacote grande do FiveM (`ks_graphic_v3.zip`, ~421 MB) é baixado sob demanda pelo usuário como plugin (ou opcionalmente embutido com `-IncludeEmbeddedFivem`).
+
+---
+
+## Documentação Técnica
+
+Consulte a pasta [`docs/`](./docs/README.md) para a documentação completa da arquitetura do projeto:
+
+- **[docs/README.md](./docs/README.md)** — Visão geral, stack, mapa das 11 abas e fluxo de inicialização.
+- **[docs/STRUCTURE.md](./docs/STRUCTURE.md)** — Mapa completo de pastas, componentes React, módulos Rust, scripts e testes.
+- **[docs/ARCHITECTURE_IPC.md](./docs/ARCHITECTURE_IPC.md)** — Ponte IPC (todos os comandos Tauri `invoke` e eventos em tempo real) e convenções de código/UI.
+- **[docs/BUILD_RELEASE.md](./docs/BUILD_RELEASE.md)** — Guia de build, empacotamento, auto-updater e publicação de releases.
