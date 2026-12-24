@@ -10,6 +10,7 @@ export const TAB_ORDER: TabId[] = [
   "files",
   "skills",
   "tweaks",
+  "verified",
   "updater",
   "settings",
 ];
@@ -54,6 +55,11 @@ export const TAB_META: Record<TabId, { label: string; hint: string; keywords: st
     label: "Otimização",
     hint: "Tweaks, RAM, inicialização e DNS",
     keywords: "otimizacao tweaks ram memoria temp inicializacao startup dns benchmark ponto restauracao windows",
+  },
+  verified: {
+    label: "Ajustes Verificados",
+    hint: "Otimizações comprovadas do Windows e arquivos .ini de jogos/engines",
+    keywords: "ajustes verificados otimizacoes comprovadas windows ini unreal engine dxvk shader cache pso input lag latencia mouse animacoes hags gamedvr sysmain",
   },
   updater: {
     label: "Drivers & Updates",

@@ -2,6 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  VERIFIED_OPTIMIZATIONS,
+  validateClientIniPath,
+} from "../data/verifiedOptimizations";
 import type {
   ActiveDnsInfo,
   AppItem,
@@ -40,6 +44,10 @@ import type {
   TaskLogEvent,
   TaskResult,
   ValorantDisplayStatus,
+  VerifiedBatchItemResult,
+  VerifiedIniTarget,
+  VerifiedIniTargetStatus,
+  VerifiedOptimizationsStatus,
   WingetUpgradeItem,
 } from "../types";
 
@@ -93,7 +101,7 @@ export async function subscribePluginDownloadProgress(
 }
 
 export async function getAppVersion(): Promise<string> {
-  if (!isTauriEnv()) return "v1.4.0";
+  if (!isTauriEnv()) return "v1.5.0";
   return invoke<string>("get_app_version");
 }
 
@@ -1666,4 +1674,291 @@ export async function subscribeDriverDownloadProgress(
 ): Promise<UnlistenFn> {
   if (!isTauriEnv()) return () => {};
   return listen<DriverDownloadProgress>("driver-download-progress", (e) => handler(e.payload));
+}
+
+// ============================================================
+// Verified Optimizations (Windows & .ini Engine)
+// ============================================================
+
+interface PreviewVirtualIniEntry {
+  gameName: string;
+  platform: string;
+  fileName: "Engine.ini" | "Input.ini" | "dxvk.conf";
+  path: string;
+  hasBackup: boolean;
+  appliedIds: Set<string>;
+}
+
+const previewVerifiedWindowsStates: Record<string, boolean> = Object.fromEntries(
+  VERIFIED_OPTIMIZATIONS.filter((item) => item.category === "windows").map((item) => [
+    item.id,
+    false,
+  ])
+);
+
+const previewVirtualIniTargets: PreviewVirtualIniEntry[] = [
+  {
+    gameName: "SampleGame",
+    platform: "WindowsClient",
+    fileName: "Engine.ini",
+    path: "C:\\Users\\Preview\\AppData\\Local\\SampleGame\\Saved\\Config\\WindowsClient\\Engine.ini",
+    hasBackup: false,
+    appliedIds: new Set<string>(),
+  },
+  {
+    gameName: "SampleGame",
+    platform: "WindowsClient",
+    fileName: "Input.ini",
+    path: "C:\\Users\\Preview\\AppData\\Local\\SampleGame\\Saved\\Config\\WindowsClient\\Input.ini",
+    hasBackup: false,
+    appliedIds: new Set<string>(),
+  },
+  {
+    gameName: "SampleGame (DXVK)",
+    platform: "Custom",
+    fileName: "dxvk.conf",
+    path: "C:\\Games\\SampleGame\\dxvk.conf",
+    hasBackup: false,
+    appliedIds: new Set<string>(),
+  },
+];
+
+function findPreviewIniEntry(rawPath?: string | null): PreviewVirtualIniEntry | undefined {
+  if (!rawPath) return undefined;
+  const normalized = rawPath.trim().replace(/\//g, "\\").toLowerCase();
+  return previewVirtualIniTargets.find(
+    (entry) => entry.path.replace(/\//g, "\\").toLowerCase() === normalized
+  );
+}
+
+function applyPreviewVerifiedSync(
+  id: string,
+  revert: boolean,
+  iniPath?: string | null
+): TaskResult {
+  const def = VERIFIED_OPTIMIZATIONS.find((item) => item.id === id);
+  if (!def) {
+    return { ok: false, message: `Otimização verificada desconhecida: '${id}'.` };
+  }
+
+  if (def.category === "windows") {
+    previewVerifiedWindowsStates[id] = !revert;
+    return {
+      ok: true,
+      message: `[Preview] ${def.name} ${revert ? "revertido" : "aplicado"}.`,
+    };
+  }
+
+  const trimmedPath = (iniPath ?? "").trim();
+  const validation = validateClientIniPath(trimmedPath, def.expectedFileName);
+  if (!validation.valid) {
+    return {
+      ok: false,
+      message: validation.error ?? "Caminho do arquivo .ini inválido.",
+    };
+  }
+
+  const entry = findPreviewIniEntry(trimmedPath);
+  if (!entry) {
+    return {
+      ok: false,
+      message: `Arquivo alvo não encontrado: ${trimmedPath}`,
+    };
+  }
+
+  if (revert) {
+    entry.appliedIds.delete(id);
+    return {
+      ok: true,
+      message: `[Preview] ${def.name} revertido em ${entry.path}.`,
+    };
+  }
+
+  const createdBackup = !entry.hasBackup;
+  entry.hasBackup = true;
+  entry.appliedIds.add(id);
+  return {
+    ok: true,
+    message: `[Preview] ${def.name} aplicado em ${entry.path}${
+      createdBackup ? " (backup .forgepc.bak criado)" : ""
+    }.`,
+  };
+}
+
+export async function pickIniFile(defaultPath?: string): Promise<string | null> {
+  if (!isTauriEnv()) return defaultPath ?? null;
+  const selected = await openDialog({
+    multiple: false,
+    defaultPath,
+    filters: [{ name: "Configuração (.ini / .conf)", extensions: ["ini", "conf"] }],
+    title: "Selecionar arquivo .ini ou .conf",
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function scanVerifiedIniTargets(): Promise<VerifiedIniTarget[]> {
+  if (!isTauriEnv()) {
+    return previewVirtualIniTargets.map((entry) => ({
+      gameName: entry.gameName,
+      platform: entry.platform,
+      fileName: entry.fileName,
+      path: entry.path,
+      hasBackup: entry.hasBackup,
+    }));
+  }
+  return invoke<VerifiedIniTarget[]>("scan_verified_ini_targets");
+}
+
+export async function getVerifiedOptimizationsStatus(
+  iniPaths?: Record<string, string>
+): Promise<VerifiedOptimizationsStatus> {
+  if (!isTauriEnv()) {
+    const expectedFiles: Array<"Engine.ini" | "Input.ini" | "dxvk.conf"> = [
+      "Engine.ini",
+      "Input.ini",
+      "dxvk.conf",
+    ];
+    const iniTargetsStatus: Record<string, VerifiedIniTargetStatus> = {};
+    const resolvedEntries: Record<string, PreviewVirtualIniEntry | undefined> = {};
+
+    for (const fileName of expectedFiles) {
+      const raw = iniPaths?.[fileName]?.trim() ?? "";
+      if (!raw) {
+        iniTargetsStatus[fileName] = {
+          fileName,
+          path: null,
+          valid: false,
+          error: "Nenhum arquivo selecionado.",
+          hasBackup: false,
+        };
+        continue;
+      }
+      const check = validateClientIniPath(raw, fileName);
+      if (!check.valid) {
+        iniTargetsStatus[fileName] = {
+          fileName,
+          path: raw,
+          valid: false,
+          error: check.error ?? "Caminho inválido.",
+          hasBackup: false,
+        };
+        continue;
+      }
+      const entry = findPreviewIniEntry(raw);
+      if (!entry) {
+        iniTargetsStatus[fileName] = {
+          fileName,
+          path: raw,
+          valid: false,
+          error: `Arquivo alvo não encontrado: ${raw}`,
+          hasBackup: false,
+        };
+        continue;
+      }
+      resolvedEntries[fileName] = entry;
+      iniTargetsStatus[fileName] = {
+        fileName,
+        path: entry.path,
+        valid: true,
+        error: null,
+        hasBackup: entry.hasBackup,
+      };
+    }
+
+    const states: Record<string, boolean> = {};
+    for (const item of VERIFIED_OPTIMIZATIONS) {
+      if (item.category === "windows") {
+        states[item.id] = Boolean(previewVerifiedWindowsStates[item.id]);
+      } else {
+        const entry = item.expectedFileName
+          ? resolvedEntries[item.expectedFileName]
+          : undefined;
+        states[item.id] = entry ? entry.appliedIds.has(item.id) : false;
+      }
+    }
+
+    return {
+      states,
+      systemDriveIsSsd: true,
+      detectedVramGb: 8,
+      iniTargetsStatus,
+    };
+  }
+  return invoke<VerifiedOptimizationsStatus>("get_verified_optimizations_status", {
+    iniPaths: iniPaths ?? {},
+  });
+}
+
+export async function applyVerifiedOptimization(
+  id: string,
+  revert: boolean,
+  iniPath?: string | null,
+  vramGb?: number | null
+): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return applyPreviewVerifiedSync(id, revert, iniPath);
+  }
+  return invoke<TaskResult>("apply_verified_optimization", {
+    id,
+    revert,
+    iniPath: iniPath ?? null,
+    vramGb: vramGb ?? null,
+  });
+}
+
+export async function revertVerifiedIniBackup(iniPath: string): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    const trimmed = iniPath.trim();
+    const check = validateClientIniPath(trimmed);
+    if (!check.valid) {
+      return { ok: false, message: check.error ?? "Caminho inválido." };
+    }
+    const entry = findPreviewIniEntry(trimmed);
+    if (!entry) {
+      return { ok: false, message: `Arquivo alvo não encontrado: ${trimmed}` };
+    }
+    if (!entry.hasBackup) {
+      return {
+        ok: false,
+        message: "Backup .forgepc.bak não encontrado para este arquivo.",
+      };
+    }
+    entry.appliedIds.clear();
+    entry.hasBackup = false;
+    return {
+      ok: true,
+      message: `[Preview] Backup .forgepc.bak restaurado em ${entry.path}.`,
+    };
+  }
+  return invoke<TaskResult>("revert_verified_ini_backup", { iniPath });
+}
+
+export async function applyVerifiedOptimizationsBatch(
+  ids: string[],
+  revert: boolean,
+  iniPaths?: Record<string, string>,
+  vramGb?: number | null
+): Promise<VerifiedBatchItemResult[]> {
+  if (!isTauriEnv()) {
+    return ids.map((id) => {
+      const def = VERIFIED_OPTIMIZATIONS.find((item) => item.id === id);
+      const iniPath =
+        def?.category === "ini" && def.expectedFileName
+          ? iniPaths?.[def.expectedFileName]
+          : undefined;
+      const res = applyPreviewVerifiedSync(id, revert, iniPath);
+      return {
+        id,
+        ok: res.ok,
+        skipped: false,
+        message: res.message,
+      };
+    });
+  }
+  return invoke<VerifiedBatchItemResult[]>("apply_verified_optimizations_batch", {
+    ids,
+    revert,
+    iniPaths: iniPaths ?? {},
+    vramGb: vramGb ?? null,
+  });
 }

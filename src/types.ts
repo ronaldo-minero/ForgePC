@@ -7,6 +7,7 @@ export type TabId =
   | "files"
   | "skills"
   | "tweaks"
+  | "verified"
   | "updater"
   | "settings";
 
@@ -794,4 +795,69 @@ export interface MedalStatus {
   hasOriginalBackup: boolean;
   backupDir?: string | null;
   error?: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Verified Optimizations (Research-backed Windows & .ini catalog)
+// ---------------------------------------------------------------------------
+
+export type VerifiedOptimizationCategory = "windows" | "ini";
+export type VerifiedIniFileName = "Engine.ini" | "Input.ini" | "dxvk.conf";
+
+export interface VerifiedOptimizationDef {
+  id: string;
+  name: string;
+  category: VerifiedOptimizationCategory;
+  subCategory: string;
+  targetHint?: string;
+  expectedFileName?: VerifiedIniFileName;
+  risk: "Seguro" | "Avançado";
+  needsAdmin: boolean;
+  needsReboot: boolean;
+  reversible: boolean;
+  objectiveGain: string;
+  noLossRationale: string;
+  mechanism: string[];
+  guardrails: string;
+  sourceName: string;
+  sourceUrl: string;
+}
+
+export interface ExcludedTweakNote {
+  id: string;
+  name: string;
+  verdict: "Placebo" | "Degradação Visual" | "Risco de Estabilidade/Segurança";
+  reason: string;
+  sourceName: string;
+  sourceUrl: string;
+}
+
+export interface VerifiedIniTarget {
+  gameName: string;
+  platform: string;
+  fileName: string;
+  path: string;
+  hasBackup: boolean;
+}
+
+export interface VerifiedIniTargetStatus {
+  fileName: string;
+  path: string | null;
+  valid: boolean;
+  error: string | null;
+  hasBackup: boolean;
+}
+
+export interface VerifiedOptimizationsStatus {
+  states: Record<string, boolean>;
+  systemDriveIsSsd: boolean | null;
+  detectedVramGb: number | null;
+  iniTargetsStatus: Record<string, VerifiedIniTargetStatus>;
+}
+
+export interface VerifiedBatchItemResult {
+  id: string;
+  ok: boolean;
+  skipped: boolean;
+  message: string;
 }

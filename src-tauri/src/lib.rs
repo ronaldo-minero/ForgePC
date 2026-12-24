@@ -18,6 +18,7 @@ mod startup_manager;
 mod storage_scanner;
 mod system_ops;
 mod tweaks;
+mod verified_optimizations;
 mod win_notify;
 
 use models::{
@@ -26,7 +27,8 @@ use models::{
     HardwareInfo, HeavyProcess, KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MedalConfig, MedalStatus,
     MonitorDisplayInfo, PeripheralBatteries, PortablePaths, QuickModeResult, RamCleanResult, ReShadeConfig, ReShadeStatus,
     SelfUpdateInfo, StartupItem, StorageDeleteResult, StorageDriveInfo, StorageSubtreeResponse,
-    TaskResult, UserProfile, ValorantDisplayStatus, WingetUpgradeItem,
+    TaskResult, UserProfile, ValorantDisplayStatus, VerifiedBatchItemResult, VerifiedIniTarget,
+    VerifiedOptimizationsStatus, WingetUpgradeItem,
 };
 use std::fs;
 use tauri::AppHandle;
@@ -893,6 +895,99 @@ async fn download_and_run_driver_installer(
     drivers_bios::download_and_run_driver_installer(&app, &driver_id, &name, &url, &version).await
 }
 
+#[tauri::command]
+async fn scan_verified_ini_targets() -> Vec<VerifiedIniTarget> {
+    tokio::task::spawn_blocking(verified_optimizations::scan_verified_ini_targets)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn get_verified_optimizations_status(
+    ini_paths: std::collections::HashMap<String, String>,
+) -> VerifiedOptimizationsStatus {
+    tokio::task::spawn_blocking(move || {
+        verified_optimizations::get_verified_optimizations_status(&ini_paths)
+    })
+    .await
+    .unwrap_or_else(|_| VerifiedOptimizationsStatus {
+        states: std::collections::HashMap::new(),
+        system_drive_is_ssd: None,
+        detected_vram_gb: None,
+        ini_targets_status: std::collections::HashMap::new(),
+    })
+}
+
+#[tauri::command]
+async fn apply_verified_optimization(
+    app: AppHandle,
+    id: String,
+    revert: bool,
+    ini_path: Option<String>,
+    vram_gb: Option<f64>,
+) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        verified_optimizations::apply_verified_optimization(
+            &app,
+            &id,
+            revert,
+            ini_path.as_deref(),
+            vram_gb,
+        )
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn revert_verified_ini_backup(app: AppHandle, ini_path: String) -> TaskResult {
+    tokio::task::spawn_blocking(move || {
+        verified_optimizations::revert_verified_ini_backup(&app, &ini_path)
+    })
+    .await
+    .unwrap_or_else(|e| TaskResult {
+        ok: false,
+        message: e.to_string(),
+        detail: None,
+    })
+}
+
+#[tauri::command]
+async fn apply_verified_optimizations_batch(
+    app: AppHandle,
+    ids: Vec<String>,
+    revert: bool,
+    ini_paths: std::collections::HashMap<String, String>,
+    vram_gb: Option<f64>,
+) -> Vec<VerifiedBatchItemResult> {
+    let fallback_ids = ids.clone();
+    tokio::task::spawn_blocking(move || {
+        verified_optimizations::apply_verified_optimizations_batch(
+            &app,
+            &ids,
+            revert,
+            &ini_paths,
+            vram_gb,
+        )
+    })
+    .await
+    .unwrap_or_else(|e| {
+        fallback_ids
+            .into_iter()
+            .map(|id| VerifiedBatchItemResult {
+                id,
+                ok: false,
+                skipped: false,
+                message: e.to_string(),
+            })
+            .collect()
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -994,7 +1089,12 @@ pub fn run() {
             empty_storage_recycle_bin,
             scan_drivers_and_bios,
             install_windows_driver_updates,
-            download_and_run_driver_installer
+            download_and_run_driver_installer,
+            scan_verified_ini_targets,
+            get_verified_optimizations_status,
+            apply_verified_optimization,
+            revert_verified_ini_backup,
+            apply_verified_optimizations_batch
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao iniciar ForgePC");

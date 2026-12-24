@@ -32,6 +32,7 @@ import { StorageTab } from "./components/StorageTab";
 import { TitleBar } from "./components/TitleBar";
 import { TweaksTab } from "./components/TweaksTab";
 import { UpdaterTab } from "./components/UpdaterTab";
+import { VerifiedOptimizationsTab } from "./components/VerifiedOptimizationsTab";
 import { DEFAULT_PROFILE } from "./data/defaultProfile";
 import { TAB_META, isTabId, normalizeTabOrder } from "./data/navigation";
 import { TabOrderContext } from "./components/TabEyebrow";
@@ -94,7 +95,7 @@ interface ToastMessage {
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
   const [windowsUsername, setWindowsUsername] = useState<string>("");
-  const [appVersion, setAppVersion] = useState<string>("v1.4.0");
+  const [appVersion, setAppVersion] = useState<string>("v1.5.0");
   const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateInfo | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -674,6 +675,7 @@ export default function App() {
       files: FileCode2,
       skills: Sparkles,
       tweaks: SlidersHorizontal,
+      verified: ShieldCheck,
       updater: RefreshCw,
       settings: Settings,
     };
@@ -976,6 +978,16 @@ export default function App() {
               onRunTweak={handleRunTweak}
               onCreateRestorePoint={handleCreateRestorePoint}
               onApplyAllSafe={handleApplyAllSafeTweaks}
+              onNotify={pushToast}
+            />
+          )}
+
+          {activeTab === "verified" && (
+            <VerifiedOptimizationsTab
+              hardware={hardware}
+              isAdmin={hardware?.isAdmin ?? false}
+              isBusy={isBusy}
+              onCreateRestorePoint={handleCreateRestorePoint}
               onNotify={pushToast}
             />
           )}

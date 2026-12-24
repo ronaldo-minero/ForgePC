@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   WandSparkles,
@@ -86,6 +87,11 @@ export function Sidebar({
       id: "tweaks",
       label: "Otimização",
       icon: SlidersHorizontal,
+    },
+    {
+      id: "verified",
+      label: "Ajustes Verificados",
+      icon: ShieldCheck,
     },
     {
       id: "updater",

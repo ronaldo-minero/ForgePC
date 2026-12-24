@@ -918,3 +918,45 @@ pub struct HeavyProcess {
     pub not_responding: bool,
     pub protected: bool,
 }
+
+// ============================================================
+// Verified Windows & .ini Optimizations
+// ============================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifiedIniTarget {
+    pub game_name: String,
+    pub platform: String,
+    pub file_name: String,
+    pub path: String,
+    pub has_backup: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifiedIniTargetStatus {
+    pub file_name: String,
+    pub path: Option<String>,
+    pub valid: bool,
+    pub error: Option<String>,
+    pub has_backup: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifiedOptimizationsStatus {
+    pub states: std::collections::HashMap<String, bool>,
+    pub system_drive_is_ssd: Option<bool>,
+    pub detected_vram_gb: Option<f64>,
+    pub ini_targets_status: std::collections::HashMap<String, VerifiedIniTargetStatus>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifiedBatchItemResult {
+    pub id: String,
+    pub ok: bool,
+    pub skipped: bool,
+    pub message: String,
+}

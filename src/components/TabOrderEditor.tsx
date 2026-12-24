@@ -11,6 +11,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   WandSparkles,
@@ -29,6 +30,7 @@ const TAB_ICONS: Record<TabId, LucideIcon> = {
   files: FileCode2,
   skills: Sparkles,
   tweaks: SlidersHorizontal,
+  verified: ShieldCheck,
   updater: RefreshCw,
   settings: Settings,
 };

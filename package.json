@@ -1,12 +1,13 @@
 {
   "name": "forgepc",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
+    "test": "node scripts/run-frontend-tests.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
