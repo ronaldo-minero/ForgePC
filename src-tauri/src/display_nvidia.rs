@@ -241,6 +241,12 @@ fn get_current_mode(device_name: &str) -> (u32, u32, u32) {
     }
 }
 
+/// Retorna `(width, height, hz)` atuais do monitor principal para snapshot e restauração fiel.
+pub fn get_primary_current_mode() -> (u32, u32, u32) {
+    let primary = get_primary_display_name();
+    get_current_mode(&primary)
+}
+
 fn has_resolution_mode(device_name: &str, target_w: u32, target_h: u32) -> (bool, u32) {
     let c_dev = CString::new(device_name).ok();
     let ptr = c_dev.as_ref().map(|c| c.as_ptr()).unwrap_or(std::ptr::null());

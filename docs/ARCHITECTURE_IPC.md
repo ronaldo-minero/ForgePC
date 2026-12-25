@@ -41,6 +41,7 @@ Windows OS (Win32 FFI / PowerShell CIM / WUA COM / Winget / SQLite / HTTP APIs)
 | `driver-download-progress` | `drivers_bios.rs` | `UpdaterTab.tsx` (barra de progresso) | `DriverDownloadProgress` |
 | `self-update-progress` | `self_updater.rs` | `UpdaterTab.tsx` / `IntroSplash.tsx` | `SelfUpdateProgress` |
 | `plugin-download-progress` | `plugins_manager.rs` | `SettingsTab.tsx` / `GamesTab.tsx` | `PluginDownloadProgress` |
+| `game-watcher-state` | `game_profiles.rs` | `App.tsx` → `TitleBar.tsx` / `GamesTab.tsx` / banner flutuante | `GameWatcherState` |
 
 ---
 
@@ -101,6 +102,7 @@ Todos registrados em `src-tauri/src/lib.rs`:
 - `get_fivem_keybinds_status`, `get_ronaldo_keybinds_preset`, `save_fivem_keybinds`, `restore_fivem_keybinds_backup`
 - `get_medal_status`, `save_medal_config(config, restartMedal)`, `restore_medal_backup(which: "last" | "original")`, `open_medal` — configurador do Medal.tv (`medal_config.rs`). Lê e grava o SQLite do Medal (`%APPDATA%\Medal\medal-<userId>.db`, tabela `key_values` em JSONB via `json()`/`jsonb()`), só com o Medal fechado e só as chaves que mudaram; faz backup em `ForgePC_Data/backups/medal/` antes de gravar.
 - `get_valorant_display_status`, `setup_nvidia_1568_and_fullscreen`, `setup_nvidia_custom_resolution`, `switch_primary_resolution`, `open_nvidia_control_panel`
+- `sync_game_profiles_config`, `get_game_watcher_state`, `set_game_watcher_paused`, `apply_game_profile_now`, `dismiss_pending_game_prompt`, `restore_active_game_session`, `list_running_process_names` — motor dos **Auto-Perfis por Jogo** (`game_profiles.rs`) usando `WTSEnumerateProcessesW` (sem `OpenProcess`) com snapshot/restauração de resolução e plano de energia.
 
 ---
 

@@ -1,6 +1,6 @@
 # Mapa Completo de Pastas e Arquivos
 
-Este documento descreve **o que é cada pasta e cada arquivo** no repositório do **ForgePC** (`v1.5.0`) para localização instantânea durante manutenção ou novas features.
+Este documento descreve **o que é cada pasta e cada arquivo** no repositório do **ForgePC** (`v1.6.0`) para localização instantânea durante manutenção ou novas features.
 
 ---
 
@@ -52,6 +52,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | :--- | :--- |
 | `src/data/defaultProfile.ts` | Perfil inicial (`DEFAULT_PROFILE`), catálogo de apps (`APP_CATEGORIES`, apps winget/GitHub), guias padrão de jogos, tarefas de arquivos e catálogo de `TWEAKS_CATALOG`. |
 | `src/data/verifiedOptimizations.ts` | Catálogo auditado `VERIFIED_OPTIMIZATIONS` (12 otimizações reais de Windows + 4 presets `.ini`/`.conf` com fontes internacionais, mecanismo e guardrails), lista `EXCLUDED_PLACEBO_OR_RISKY`, validador client-side `validateClientIniPath` e filtro tolerante a acentos `filterVerifiedOptimizations`. |
+| `src/data/gameAutoProfiles.ts` | Perfis padrão (`VALORANT`, `FiveM / GTA V`), normalização (`normalizeGameAutoProfilesConfig`), presets de resolução/apps a fechar e helpers de modo efetivo dos Auto-Perfis. |
 | `src/data/aiSkills.ts` | Catálogo de skills de IA (`AI_SKILLS_CATALOG`), alvos suportados (`AI_AGENT_TARGETS`) e geradores de prompt de instalação. |
 | `src/data/navigation.ts` | Ordem padrão das 11 abas (`TAB_ORDER`, usada por atalhos numéricos), `TAB_META` (rótulos/palavras-chave da paleta), `PINNED_LAST_TAB` (`settings`), `normalizeTabOrder` e `normalizeSearch`. |
 | `src/data/vencordConfig.ts` | JSON pronto (`VENCORD_SETTINGS_JSON`) para aplicar configuração personalizada do Vencord no Discord. |
@@ -77,6 +78,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `GamesTab.tsx` | Aba **Jogos & Mods**: gestão de FiveM/GTA V (presets gráficos Ultra/Batata, instalação de mods KS IKSI/IKSM, mod de som + backup, cache), VALORANT (resoluções esticadas NVIDIA customizadas `1568x1080`, `1024`, `1100` e tela cheia) e sub-aba Medal.tv. |
 | `ReShadePanel.tsx` | Subpainel dentro de `GamesTab` para instalar/remover ReShade no FiveM, escolher presets `.ini` e configurar teclas de overlay/screenshot. |
 | `MedalConfigPanel.tsx` | Sub-aba "Medal.tv" dentro de `GamesTab`: tecla e duração do clipe, microfone, faixas de áudio separadas, modo de áudio, Discord RPC, qualidade de vídeo, pasta de clipes e extras. Aplica no SQLite do Medal (reiniciando se aberto), salva/carrega o preset no perfil e restaura backups. |
+| `GameAutoProfilesPanel.tsx` | Sub-aba "Auto-Perfis" dentro de `GamesTab`: controle mestre opt-in (desligado por padrão), pausa de sessão, modos *Perguntar antes* / *Automático*, botão *Preparar antes de abrir*, aviso transparente de compatibilidade com Riot Vanguard, edição por jogo e criação de perfis personalizados com seletor de processos rodando. |
 | `FivemKeybindsPanel.tsx` | Subpainel dentro de `GamesTab` para editar/aplicar/restaurar backup das teclas de voz e aeronaves do FiveM/GTA V (`user.xml` e `fivem.cfg`). |
 | `FilesTab.tsx` | Aba **Addons & Dotfiles**: execução e criação de tarefas de cópia/download/extração de arquivos de configuração (ex.: Vencord). |
 | `SkillsTab.tsx` | Aba **Skills de IA**: lista de skills instaladas/disponíveis com instalação via CLI/Git ou cópia de prompt pronto por agente. |
@@ -104,7 +106,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | Arquivo | Responsabilidade |
 | :--- | :--- |
 | `main.rs` | Entrypoint binário (oculta console no Windows em release) e chama `forgepc_lib::run()`. |
-| `lib.rs` | **Registro central** de todos os 22 módulos e de todos os `#[tauri::command]` no `tauri::generate_handler![...]`, além do `.setup(...)` inicial. |
+| `lib.rs` | **Registro central** de todos os 23 módulos e de todos os `#[tauri::command]` no `tauri::generate_handler![...]`, além do `.setup(...)` inicial e restauração segura ao fechar janela. |
 | `models.rs` | **Todas as structs serializáveis (`Serialize`/`Deserialize`)** trocadas entre Rust e TypeScript (sempre com `#[serde(rename_all = "camelCase")]`). |
 | `system_ops.rs` | Operações centrais do sistema: `emit_log`, caminhos portáteis (`ForgePC_Data`), expansão de variáveis `%ENV%`, elevação UAC (`relaunch_as_admin`), abrir Explorer, downloads streaming, extração ZIP, instalação via `winget`/GitHub/direto, upgrades `winget`, skills de IA, Ponto de Restauração e presets gráficos do FiveM. |
 | `hardware.rs` | Varredura de hardware via PowerShell/CIM + registro (VRAM 64-bit real), detecção de marcas de periféricos (incluindo VID USB) e geração de recomendações automáticas de drivers. |
@@ -127,6 +129,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `fivem_reshade.rs` | Status, instalação, remoção, configuração de teclas/preset do ReShade no FiveM e limpeza de cache do FiveM. |
 | `medal_config.rs` | Configurador do Medal.tv: localiza `medal-<userId>.db`, converte as chaves JSONB em `MedalConfig`, grava apenas chaves alteradas com o Medal fechado, faz backup via SQLite Backup API e restaura. Possui testes em banco em memória (`cargo test --lib medal_config`). |
 | `fivem_keybinds.rs` | Leitura, preset padrão, salvamento e restauração de backup das keybinds do FiveM/GTA V (`user.xml` e `fivem.cfg`). |
+| `game_profiles.rs` | Motor dos **Auto-Perfis por Jogo**: enumeração passiva via Win32 `WTSEnumerateProcessesW` (zero `OpenProcess`, zero hooks/WinExp), matcher com curinga (`FiveM*GTAProcess.exe`), debounce na saída, snapshot e restauração fiel de resolução/Hz + GUID do plano de energia, proteção de processos do sistema/anti-cheats e restauração automática ao fechar o app. |
 
 ---
 
@@ -137,6 +140,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `scripts/pack-exe.ps1` | Copia `src-tauri/target/release/forgepc.exe` para `ForgePC.exe` na raiz (modo leve ~7,25 MB por padrão) ou anexa `ks_graphic_v3.zip` com trailer binário `FGPCZIP1` (`-IncludeEmbeddedFivem`) e gera `latest.json` (manifesto do auto-updater com versão, URL, SHA-256, tamanho e notas). |
 | `scripts/run-frontend-tests.mjs` | Runner leve em Node.js (`npm test`) que transpilando TypeScript/TSX via `typescript` executa a suíte `tests/` com `node:test`. |
 | `tests/verifiedOptimizations.test.ts` | Testes automatizados (8 casos) verificando registro/seleção da aba `Ajustes Verificados`, invariantes do catálogo (12 Windows + 4 `.ini`/`.conf` com URLs HTTPS e sem `VisualFXSetting=2`), busca tolerante a acentos, validação segura de caminhos `.ini`, ciclo completo aplicar/reverter/restaurar backup em preview e renderização SSR da aba e barra lateral. |
+| `tests/gameAutoProfiles.test.ts` | Testes automatizados (6 casos) validando padrões opt-in e cautela Vanguard, normalização/clamping, modo efetivo por jogo, ciclo preview IPC (`sync`/`pause`/`apply`/`restore`) e renderização SSR de `GameAutoProfilesPanel` e `TitleBar`. |
 
 ---
 

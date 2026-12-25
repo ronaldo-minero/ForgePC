@@ -208,6 +208,8 @@ export interface UserProfile {
   medalPreset?: MedalConfig | null;
   /** Configurações de notificação do Windows para bateria de periféricos. */
   batteryAlerts?: BatteryAlertSettings | null;
+  /** Auto-Perfis por jogo (detecção passiva de processo + troca/restauração opcional). */
+  gameAutoProfiles?: GameAutoProfilesConfig | null;
   apps: AppItem[];
   games: GameGuide[];
   customFiles: CustomFileTask[];
@@ -860,4 +862,83 @@ export interface VerifiedBatchItemResult {
   ok: boolean;
   skipped: boolean;
   message: string;
+}
+
+// ---------------------------------------------------------------------------
+// Auto-Perfis por Jogo (Process Watcher Passivo / Anti-Cheat Safe)
+// ---------------------------------------------------------------------------
+
+export type GameActivationMode = "ask" | "auto";
+export type GameProfileModeOverride = "inherit" | "ask" | "auto" | "manual";
+export type GameAntiCheatLevel = "kernel" | "standard" | "none";
+
+export interface GameAutoProfile {
+  id: string;
+  name: string;
+  /** Executáveis monitorados (case-insensitive, suporta curinga '*' ex.: "FiveM*GTAProcess.exe"). */
+  processNames: string[];
+  enabled: boolean;
+  /** "inherit" segue o modo global; "ask" sempre pergunta; "auto" aplica sozinho; "manual" só por botão. */
+  modeOverride: GameProfileModeOverride;
+  switchResolution: boolean;
+  targetWidth?: number | null;
+  targetHeight?: number | null;
+  targetHz?: number | null;
+  powerPlanHighPerf: boolean;
+  cleanRamStandby: boolean;
+  closeProcesses: string[];
+  restoreOnExit: boolean;
+  antiCheatLevel?: GameAntiCheatLevel | string | null;
+  antiCheatNote?: string | null;
+}
+
+export interface GameAutoProfilesConfig {
+  /** Master switch — desligado por padrão (opt-in explícito). */
+  enabled: boolean;
+  /** "ask" (recomendado: pergunta antes) | "auto" (aplica sozinho ao abrir). */
+  activationMode: GameActivationMode;
+  /** Atraso em segundos após detectar o jogo (0–15). */
+  launchDelaySecs: number;
+  /** Notificação nativa do Windows (Toast) ao detectar/aplicar/restaurar. */
+  notifyWindows: boolean;
+  profiles: GameAutoProfile[];
+}
+
+export interface ActiveGameSession {
+  profileId: string;
+  profileName: string;
+  matchedProcess?: string | null;
+  appliedManually: boolean;
+  waitingForGame: boolean;
+  resolutionChanged: boolean;
+  appliedResolution?: string | null;
+  previousWidth?: number | null;
+  previousHeight?: number | null;
+  previousHz?: number | null;
+  powerPlanChanged: boolean;
+  previousPowerGuid?: string | null;
+  closedProcesses: string[];
+  restoreOnExit: boolean;
+  appliedAt: string;
+}
+
+export interface PendingGamePrompt {
+  profileId: string;
+  profileName: string;
+  matchedProcess: string;
+  actionsSummary: string[];
+  hasResolutionChange: boolean;
+  antiCheatLevel?: string | null;
+  detectedAt: string;
+}
+
+export interface GameWatcherState {
+  watcherRunning: boolean;
+  pausedForSession: boolean;
+  enabled: boolean;
+  activationMode: string;
+  activeSession?: ActiveGameSession | null;
+  pendingPrompt?: PendingGamePrompt | null;
+  runningMatchedProfileId?: string | null;
+  runningMatchedProcess?: string | null;
 }

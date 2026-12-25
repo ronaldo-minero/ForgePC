@@ -3,6 +3,10 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  DEFAULT_GAME_AUTO_PROFILES_CONFIG,
+  describeProfileActions,
+} from "../data/gameAutoProfiles";
+import {
   VERIFIED_OPTIMIZATIONS,
   validateClientIniPath,
 } from "../data/verifiedOptimizations";
@@ -18,7 +22,9 @@ import type {
   FivemGraphicsStatus,
   FivemKeybindsStatus,
   FivemPluginStatus,
+  GameAutoProfilesConfig,
   GameModAction,
+  GameWatcherState,
   HardwareInfo,
   HeavyProcess,
   KeybindEntry,
@@ -101,7 +107,7 @@ export async function subscribePluginDownloadProgress(
 }
 
 export async function getAppVersion(): Promise<string> {
-  if (!isTauriEnv()) return "v1.5.0";
+  if (!isTauriEnv()) return "v1.6.0";
   return invoke<string>("get_app_version");
 }
 
@@ -1961,4 +1967,187 @@ export async function applyVerifiedOptimizationsBatch(
     iniPaths: iniPaths ?? {},
     vramGb: vramGb ?? null,
   });
+}
+
+// ============================================================
+// Auto-Perfis por Jogo (Process Watcher Passivo / Anti-Cheat Safe)
+// ============================================================
+
+let previewGameProfilesConfig: GameAutoProfilesConfig = {
+  ...DEFAULT_GAME_AUTO_PROFILES_CONFIG,
+  profiles: DEFAULT_GAME_AUTO_PROFILES_CONFIG.profiles.map((p) => ({
+    ...p,
+    processNames: [...p.processNames],
+    closeProcesses: [...p.closeProcesses],
+  })),
+};
+
+let previewGameWatcherState: GameWatcherState = {
+  watcherRunning: false,
+  pausedForSession: false,
+  enabled: false,
+  activationMode: "ask",
+  activeSession: null,
+  pendingPrompt: null,
+  runningMatchedProfileId: null,
+  runningMatchedProcess: null,
+};
+
+const previewGameWatcherListeners = new Set<(state: GameWatcherState) => void>();
+
+function notifyPreviewGameWatcher() {
+  const snap: GameWatcherState = { ...previewGameWatcherState };
+  for (const cb of previewGameWatcherListeners) {
+    cb(snap);
+  }
+}
+
+export async function syncGameProfilesConfig(
+  config: GameAutoProfilesConfig
+): Promise<GameWatcherState> {
+  if (!isTauriEnv()) {
+    previewGameProfilesConfig = config;
+    previewGameWatcherState = {
+      ...previewGameWatcherState,
+      enabled: config.enabled,
+      activationMode: config.activationMode,
+      watcherRunning:
+        (config.enabled && !previewGameWatcherState.pausedForSession) ||
+        Boolean(previewGameWatcherState.activeSession?.restoreOnExit),
+      pendingPrompt: config.enabled ? previewGameWatcherState.pendingPrompt : null,
+    };
+    notifyPreviewGameWatcher();
+    return { ...previewGameWatcherState };
+  }
+  return invoke<GameWatcherState>("sync_game_profiles_config", { config });
+}
+
+export async function getGameWatcherState(): Promise<GameWatcherState> {
+  if (!isTauriEnv()) {
+    return { ...previewGameWatcherState };
+  }
+  return invoke<GameWatcherState>("get_game_watcher_state");
+}
+
+export async function setGameWatcherPaused(paused: boolean): Promise<GameWatcherState> {
+  if (!isTauriEnv()) {
+    previewGameWatcherState = {
+      ...previewGameWatcherState,
+      pausedForSession: paused,
+      watcherRunning:
+        (previewGameProfilesConfig.enabled && !paused) ||
+        Boolean(previewGameWatcherState.activeSession?.restoreOnExit),
+      pendingPrompt: paused ? null : previewGameWatcherState.pendingPrompt,
+    };
+    notifyPreviewGameWatcher();
+    return { ...previewGameWatcherState };
+  }
+  return invoke<GameWatcherState>("set_game_watcher_paused", { paused });
+}
+
+export async function applyGameProfileNow(profileId: string): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    const profile = previewGameProfilesConfig.profiles.find((p) => p.id === profileId);
+    if (!profile) {
+      return { ok: false, message: `Perfil '${profileId}' não encontrado.` };
+    }
+    const actions = describeProfileActions(profile);
+    const appliedResolution =
+      profile.switchResolution && profile.targetWidth && profile.targetHeight
+        ? `${profile.targetWidth}×${profile.targetHeight} @${profile.targetHz ?? 180}Hz`
+        : null;
+    previewGameWatcherState = {
+      ...previewGameWatcherState,
+      watcherRunning:
+        previewGameWatcherState.watcherRunning || profile.restoreOnExit,
+      pendingPrompt: null,
+      activeSession: {
+        profileId: profile.id,
+        profileName: profile.name,
+        matchedProcess: null,
+        appliedManually: true,
+        waitingForGame: true,
+        resolutionChanged: Boolean(appliedResolution),
+        appliedResolution,
+        previousWidth: appliedResolution ? 1920 : null,
+        previousHeight: appliedResolution ? 1080 : null,
+        previousHz: appliedResolution ? 180 : null,
+        powerPlanChanged: profile.powerPlanHighPerf,
+        previousPowerGuid: profile.powerPlanHighPerf
+          ? "381b4222-f694-41f0-9685-ff5bb260df2e"
+          : null,
+        closedProcesses: [],
+        restoreOnExit: profile.restoreOnExit,
+        appliedAt: new Date().toLocaleTimeString("pt-BR", { hour12: false }),
+      },
+    };
+    notifyPreviewGameWatcher();
+    return {
+      ok: true,
+      message: `[Preview] Perfil '${profile.name}' preparado (${actions.join(" · ") || "sem alterações"}).`,
+    };
+  }
+  return invoke<TaskResult>("apply_game_profile_now", { profileId });
+}
+
+export async function dismissPendingGamePrompt(profileId: string): Promise<GameWatcherState> {
+  if (!isTauriEnv()) {
+    if (previewGameWatcherState.pendingPrompt?.profileId === profileId) {
+      previewGameWatcherState = {
+        ...previewGameWatcherState,
+        pendingPrompt: null,
+      };
+      notifyPreviewGameWatcher();
+    }
+    return { ...previewGameWatcherState };
+  }
+  return invoke<GameWatcherState>("dismiss_pending_game_prompt", { profileId });
+}
+
+export async function restoreActiveGameSession(): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    const prev = previewGameWatcherState.activeSession;
+    previewGameWatcherState = {
+      ...previewGameWatcherState,
+      activeSession: null,
+      watcherRunning:
+        previewGameProfilesConfig.enabled && !previewGameWatcherState.pausedForSession,
+    };
+    notifyPreviewGameWatcher();
+    return {
+      ok: true,
+      message: prev
+        ? `[Preview] Perfil '${prev.profileName}' restaurado.`
+        : "[Preview] Nenhum perfil ativo.",
+    };
+  }
+  return invoke<TaskResult>("restore_active_game_session");
+}
+
+export async function listRunningProcessNames(): Promise<string[]> {
+  if (!isTauriEnv()) {
+    return [
+      "brave.exe",
+      "chrome.exe",
+      "Code.exe",
+      "Discord.exe",
+      "FiveM.exe",
+      "Spotify.exe",
+      "steam.exe",
+      "VALORANT-Win64-Shipping.exe",
+    ];
+  }
+  return invoke<string[]>("list_running_process_names");
+}
+
+export async function subscribeGameWatcherState(
+  cb: (state: GameWatcherState) => void
+): Promise<UnlistenFn> {
+  if (!isTauriEnv()) {
+    previewGameWatcherListeners.add(cb);
+    return () => {
+      previewGameWatcherListeners.delete(cb);
+    };
+  }
+  return listen<GameWatcherState>("game-watcher-state", (ev) => cb(ev.payload));
 }

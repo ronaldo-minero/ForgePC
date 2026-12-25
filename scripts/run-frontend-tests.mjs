@@ -8,34 +8,49 @@ import { build } from "esbuild";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const workspaceRoot = path.resolve(__dirname, "..");
-const entryFile = path.join(workspaceRoot, "tests", "verifiedOptimizations.test.ts");
+const testsDir = path.join(workspaceRoot, "tests");
+
+const testFiles = fs
+  .readdirSync(testsDir)
+  .filter((f) => f.endsWith(".test.ts"))
+  .sort()
+  .map((f) => path.join(testsDir, f));
+
+if (testFiles.length === 0) {
+  console.error("No *.test.ts files found in tests/");
+  process.exit(1);
+}
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "forgepc-fe-tests-"));
-const outFile = path.join(tmpDir, "verifiedOptimizations.test.mjs");
-
 let exitCode = 1;
 
 try {
-  await build({
-    entryPoints: [entryFile],
-    outfile: outFile,
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    target: "node22",
-    jsx: "automatic",
-    absWorkingDir: workspaceRoot,
-    external: ["node:*"],
-    banner: {
-      js: [
-        'import { createRequire as __forgeCreateRequire } from "node:module";',
-        "const require = __forgeCreateRequire(import.meta.url);",
-      ].join("\n"),
-    },
-    logLevel: "silent",
-  });
+  const outFiles = [];
+  for (const entryFile of testFiles) {
+    const base = path.basename(entryFile, ".ts");
+    const outFile = path.join(tmpDir, `${base}.mjs`);
+    await build({
+      entryPoints: [entryFile],
+      outfile: outFile,
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      target: "node22",
+      jsx: "automatic",
+      absWorkingDir: workspaceRoot,
+      external: ["node:*"],
+      banner: {
+        js: [
+          'import { createRequire as __forgeCreateRequire } from "node:module";',
+          "const require = __forgeCreateRequire(import.meta.url);",
+        ].join("\n"),
+      },
+      logLevel: "silent",
+    });
+    outFiles.push(outFile);
+  }
 
-  const result = spawnSync(process.execPath, ["--test", outFile], {
+  const result = spawnSync(process.execPath, ["--test", ...outFiles], {
     cwd: workspaceRoot,
     stdio: "inherit",
   });

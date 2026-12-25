@@ -1,4 +1,5 @@
 import {
+  Activity,
   BookOpen,
   Box,
   Check,
@@ -51,13 +52,16 @@ import {
 } from "../lib/tauriBridge";
 import type {
   FivemGraphicsStatus,
+  GameAutoProfilesConfig,
   GameGuide,
   GameModAction,
+  GameWatcherState,
   KsGraphicStatus,
   MedalConfig,
   ValorantDisplayStatus,
 } from "../types";
 import { FivemKeybindsPanel } from "./FivemKeybindsPanel";
+import { GameAutoProfilesPanel } from "./GameAutoProfilesPanel";
 import { MedalConfigPanel } from "./MedalConfigPanel";
 import { ReShadePanel } from "./ReShadePanel";
 import { SpotlightCard } from "./SpotlightCard";
@@ -73,12 +77,20 @@ interface GamesTabProps {
   onNotify?: (kind: "success" | "error" | "info", text: string) => void;
   medalPreset?: MedalConfig | null;
   onSaveMedalPreset?: (config: MedalConfig) => void;
+  gameAutoProfiles: GameAutoProfilesConfig;
+  gameWatcherState: GameWatcherState;
+  onChangeGameAutoProfiles: (next: GameAutoProfilesConfig) => void;
+  onChangeGameWatcherState?: (next: GameWatcherState) => void;
 }
 
 /** Sub-aba fixa do configurador do Medal.tv (não é um jogo do perfil). */
 export const MEDAL_TAB_ID = "__medal";
+/** Sub-aba fixa dos Auto-Perfis por Jogo (process watcher passivo). */
+export const AUTO_PROFILES_TAB_ID = "__auto_profiles";
 /** Evento global para abrir a sub-aba do Medal (usado pela paleta de comandos). */
 export const OPEN_MEDAL_EVENT = "forgepc:open-medal";
+/** Evento global para abrir a sub-aba de Auto-Perfis (usado pela paleta de comandos / barra de título). */
+export const OPEN_AUTO_PROFILES_EVENT = "forgepc:open-auto-profiles";
 
 function GameIcon({ gameId, className = "w-3.5 h-3.5" }: { gameId: string; className?: string }) {
   const id = gameId.toLowerCase();
@@ -108,8 +120,16 @@ export function GamesTab({
   onNotify,
   medalPreset,
   onSaveMedalPreset,
+  gameAutoProfiles,
+  gameWatcherState,
+  onChangeGameAutoProfiles,
+  onChangeGameWatcherState,
 }: GamesTabProps) {
   const [activeGameId, setActiveGameId] = useState<string>(() => {
+    if (sessionStorage.getItem(OPEN_AUTO_PROFILES_EVENT)) {
+      sessionStorage.removeItem(OPEN_AUTO_PROFILES_EVENT);
+      return AUTO_PROFILES_TAB_ID;
+    }
     if (sessionStorage.getItem(OPEN_MEDAL_EVENT)) {
       sessionStorage.removeItem(OPEN_MEDAL_EVENT);
       return MEDAL_TAB_ID;
@@ -117,14 +137,23 @@ export function GamesTab({
     return games[0]?.id ?? "";
   });
   const medalActive = activeGameId === MEDAL_TAB_ID;
+  const autoProfilesActive = activeGameId === AUTO_PROFILES_TAB_ID;
 
   useEffect(() => {
-    const open = () => {
+    const openMedal = () => {
       sessionStorage.removeItem(OPEN_MEDAL_EVENT);
       setActiveGameId(MEDAL_TAB_ID);
     };
-    window.addEventListener(OPEN_MEDAL_EVENT, open);
-    return () => window.removeEventListener(OPEN_MEDAL_EVENT, open);
+    const openAutoProfiles = () => {
+      sessionStorage.removeItem(OPEN_AUTO_PROFILES_EVENT);
+      setActiveGameId(AUTO_PROFILES_TAB_ID);
+    };
+    window.addEventListener(OPEN_MEDAL_EVENT, openMedal);
+    window.addEventListener(OPEN_AUTO_PROFILES_EVENT, openAutoProfiles);
+    return () => {
+      window.removeEventListener(OPEN_MEDAL_EVENT, openMedal);
+      window.removeEventListener(OPEN_AUTO_PROFILES_EVENT, openAutoProfiles);
+    };
   }, []);
   const [folderExists, setFolderExists] = useState<boolean | null>(null);
   const [fivemSection, setFivemSection] = useState<FivemSection>(() => {
@@ -544,7 +573,7 @@ export function GamesTab({
             Jogos & Mods
           </h1>
           <p className="text-[13px] text-zinc-400">
-            Configurações nativas prontas para FiveM, VALORANT e Medal.tv em um clique.
+            Configurações nativas prontas para FiveM, VALORANT, Medal.tv e Auto-Perfis por jogo em um clique.
           </p>
         </div>
       </div>
@@ -552,7 +581,7 @@ export function GamesTab({
       {/* Multi-Tab Strip */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
         {games.map((g) => {
-          const active = !medalActive && activeGame?.id === g.id;
+          const active = !medalActive && !autoProfilesActive && activeGame?.id === g.id;
           return (
             <button
               key={g.id}
@@ -602,10 +631,56 @@ export function GamesTab({
             CLIPES
           </span>
         </button>
+
+        <button
+          onClick={() => setActiveGameId(AUTO_PROFILES_TAB_ID)}
+          aria-pressed={autoProfilesActive}
+          className={`shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer border ${
+            autoProfilesActive
+              ? "bg-white text-black border-white font-semibold shadow-sm"
+              : "bg-[#0C0C0E] border-white/[0.08] text-zinc-400 hover:text-white hover:border-white/[0.2]"
+          }`}
+        >
+          <Activity
+            className={`w-3.5 h-3.5 ${autoProfilesActive ? "text-black" : "text-zinc-500"}`}
+          />
+          <span>Auto-Perfis</span>
+          <span
+            className={`inline-flex items-center gap-1 text-[9.5px] font-mono-code uppercase px-1.5 py-0.5 rounded ${
+              autoProfilesActive
+                ? "bg-black/10 text-black/80"
+                : gameWatcherState.activeSession
+                  ? "bg-emerald-500/20 text-emerald-200"
+                  : gameAutoProfiles.enabled && !gameWatcherState.pausedForSession
+                    ? "bg-white/10 text-zinc-200"
+                    : "bg-white/[0.05] text-zinc-500"
+            }`}
+          >
+            {gameWatcherState.activeSession
+              ? "ATIVO"
+              : gameAutoProfiles.enabled
+                ? gameWatcherState.pausedForSession
+                  ? "PAUSA"
+                  : gameAutoProfiles.activationMode === "auto"
+                    ? "AUTO"
+                    : "AVISO"
+                : "OFF"}
+          </span>
+        </button>
       </div>
 
       {/* Active Game Content */}
-      {medalActive ? (
+      {autoProfilesActive ? (
+        <div className="animate-view-enter">
+          <GameAutoProfilesPanel
+            config={gameAutoProfiles}
+            watcherState={gameWatcherState}
+            onChangeConfig={onChangeGameAutoProfiles}
+            onWatcherStateChange={onChangeGameWatcherState}
+            onNotify={onNotify}
+          />
+        </div>
+      ) : medalActive ? (
         <div className="animate-view-enter">
           <MedalConfigPanel preset={medalPreset} onSavePreset={onSaveMedalPreset} onNotify={onNotify} />
         </div>
