@@ -68,6 +68,7 @@ import type {
   StorageScanProgress,
   StorageSubtreeResponse,
 } from "../types";
+import { QuickCleanupPanel } from "./QuickCleanupPanel";
 import { SpotlightCard } from "./SpotlightCard";
 import { TabEyebrow } from "./TabEyebrow";
 
@@ -789,6 +790,23 @@ export function StorageTab({ onNotify }: StorageTabProps) {
         </div>
       </div>
 
+      {/* Limpeza Rápida: caches conhecidos + pastas mais pesadas */}
+      <QuickCleanupPanel
+        onNotify={onNotify}
+        onMapFolder={(p) => {
+          handleSelectDriveOrFolder(p, true);
+          window.requestAnimationFrame(() =>
+            document
+              .getElementById("storage-map-anchor")
+              ?.scrollIntoView({ behavior: "smooth", block: "start" })
+          );
+        }}
+        onFreed={(bytes) => {
+          setSessionFreedBytes((prev) => prev + bytes);
+          refreshDrives();
+        }}
+      />
+
       {/* Disk Selector Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
         {loadingDrives && drives.length === 0 ? (
@@ -911,7 +929,7 @@ export function StorageTab({ onNotify }: StorageTabProps) {
         </div>
       ) : (
         /* Main SpaceSniffer Workspace */
-        <div className="space-y-3">
+        <div id="storage-map-anchor" className="space-y-3 scroll-mt-4">
           {/* Toolbar Row 1: Navigation + SpaceSniffer Controls */}
           <div className="rounded-xl bg-[#0B0B0D] border border-white/[0.08] p-2.5 flex flex-wrap items-center justify-between gap-2.5">
             {/* Back / Root / Breadcrumbs */}

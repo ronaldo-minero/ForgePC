@@ -13,6 +13,7 @@ mod mouse_battery;
 mod optimizer;
 mod perf_monitor;
 mod plugins_manager;
+mod quick_cleanup;
 mod self_updater;
 mod start_menu;
 mod startup_manager;
@@ -848,6 +849,34 @@ async fn delete_storage_items(
 }
 
 #[tauri::command]
+async fn scan_quick_cleanup() -> Vec<quick_cleanup::CleanupItem> {
+    tokio::task::spawn_blocking(quick_cleanup::scan_cleanup_items)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn run_quick_cleanup(app: AppHandle, ids: Vec<String>) -> quick_cleanup::CleanupRunResult {
+    tokio::task::spawn_blocking(move || quick_cleanup::run_cleanup(&app, ids))
+        .await
+        .unwrap_or_else(|e| quick_cleanup::CleanupRunResult {
+            ok: false,
+            freed_bytes: 0,
+            cleaned_ids: Vec::new(),
+            partial_ids: Vec::new(),
+            message: format!("Erro interno na limpeza: {}", e),
+            drive_free_bytes: 0,
+        })
+}
+
+#[tauri::command]
+async fn scan_space_hotspots() -> Vec<quick_cleanup::SpaceHotspot> {
+    tokio::task::spawn_blocking(quick_cleanup::scan_hotspots)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
 fn reveal_storage_in_explorer(path: String) -> Result<(), String> {
     storage_scanner::reveal_in_explorer(&path)
 }
@@ -1145,6 +1174,9 @@ pub fn run() {
             get_storage_subtree,
             delete_storage_items,
             reveal_storage_in_explorer,
+            scan_quick_cleanup,
+            run_quick_cleanup,
+            scan_space_hotspots,
             empty_storage_recycle_bin,
             scan_drivers_and_bios,
             install_windows_driver_updates,

@@ -131,7 +131,7 @@ fn get_drive_root_of(path: &str) -> Option<String> {
     }
 }
 
-fn query_drive_space(path: &str) -> (u64, u64) {
+pub fn query_drive_space(path: &str) -> (u64, u64) {
     let root = get_drive_root_of(path).unwrap_or_else(|| normalize_win_path(path));
     let wide = to_wide_null(&root);
     let mut free_avail: u64 = 0;

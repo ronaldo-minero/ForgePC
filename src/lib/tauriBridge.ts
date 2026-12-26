@@ -43,6 +43,9 @@ import type {
   SelfUpdateInfo,
   SelfUpdateProgress,
   StartupItem,
+  CleanupItem,
+  CleanupRunResult,
+  SpaceHotspot,
   StorageDeleteResult,
   StorageDriveInfo,
   StorageScanProgress,
@@ -107,7 +110,7 @@ export async function subscribePluginDownloadProgress(
 }
 
 export async function getAppVersion(): Promise<string> {
-  if (!isTauriEnv()) return "v1.6.0";
+  if (!isTauriEnv()) return "v1.7.0";
   return invoke<string>("get_app_version");
 }
 
@@ -1513,6 +1516,65 @@ export async function deleteStorageItems(
     paths,
     permanent,
   });
+}
+
+export async function scanQuickCleanup(): Promise<CleanupItem[]> {
+  if (!isTauriEnv()) {
+    return [
+      {
+        id: "spotify-cache",
+        label: "Cache do Spotify",
+        description: "Músicas em cache do streaming.",
+        category: "apps",
+        risk: "caution",
+        requiresAdmin: false,
+        note: "Músicas baixadas offline podem precisar ser baixadas de novo.",
+        sizeBytes: 10_600_000_000,
+        fileCount: 4210,
+      },
+      {
+        id: "user-temp",
+        label: "Temporários do usuário",
+        description: "Arquivos temporários (%TEMP%).",
+        category: "sistema",
+        risk: "safe",
+        requiresAdmin: false,
+        note: null,
+        sizeBytes: 390_000_000,
+        fileCount: 1830,
+      },
+    ];
+  }
+  return invoke<CleanupItem[]>("scan_quick_cleanup");
+}
+
+export async function runQuickCleanup(ids: string[]): Promise<CleanupRunResult> {
+  if (!isTauriEnv()) {
+    return {
+      ok: true,
+      freedBytes: 1_000_000_000,
+      cleanedIds: ids,
+      partialIds: [],
+      message: "[Preview] Limpeza concluída.",
+      driveFreeBytes: 20_000_000_000,
+    };
+  }
+  return invoke<CleanupRunResult>("run_quick_cleanup", { ids });
+}
+
+export async function scanSpaceHotspots(): Promise<SpaceHotspot[]> {
+  if (!isTauriEnv()) {
+    return [
+      {
+        label: "Downloads",
+        path: "C:\\Users\\preview\\Downloads",
+        sizeBytes: 14_000_000_000,
+        kind: "folder",
+        hint: "Instaladores e arquivos antigos costumam ficar aqui.",
+      },
+    ];
+  }
+  return invoke<SpaceHotspot[]>("scan_space_hotspots");
 }
 
 export async function revealStorageInExplorer(path: string): Promise<void> {

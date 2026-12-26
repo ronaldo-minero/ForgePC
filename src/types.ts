@@ -629,6 +629,35 @@ export interface StorageScanProgress {
   previewRoot?: StorageNodeDto | null;
 }
 
+export interface CleanupItem {
+  id: string;
+  label: string;
+  description: string;
+  category: "sistema" | "jogos" | "navegador" | "apps" | "dev" | string;
+  risk: "safe" | "caution" | string;
+  requiresAdmin: boolean;
+  note: string | null;
+  sizeBytes: number;
+  fileCount: number;
+}
+
+export interface CleanupRunResult {
+  ok: boolean;
+  freedBytes: number;
+  cleanedIds: string[];
+  partialIds: string[];
+  message: string;
+  driveFreeBytes: number;
+}
+
+export interface SpaceHotspot {
+  label: string;
+  path: string;
+  sizeBytes: number;
+  kind: "folder" | "system" | string;
+  hint: string | null;
+}
+
 export interface StorageDeleteResult {
   ok: boolean;
   deletedCount: number;
