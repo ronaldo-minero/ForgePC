@@ -38,8 +38,8 @@ export const TAB_META: Record<TabId, { label: string; hint: string; keywords: st
   },
   games: {
     label: "Jogos & Mods",
-    hint: "FiveM / GTA V, ReShade, keybinds, VALORANT, Medal.tv e Auto-Perfis",
-    keywords: "jogos games mods fivem gta reshade keybinds teclas voz valorant resolucao esticada nvidia cache medal clipes auto perfil detector watcher vanguard processo",
+    hint: "FiveM / GTA V, ReShade, keybinds, VALORANT e Medal.tv",
+    keywords: "jogos games mods fivem gta reshade keybinds teclas voz valorant resolucao esticada nvidia cache medal clipes",
   },
   files: {
     label: "Addons & Dotfiles",

@@ -1,5 +1,4 @@
 import {
-  Activity,
   Clapperboard,
   Cpu,
   Download,
@@ -8,10 +7,7 @@ import {
   Gamepad2,
   HardDrive,
   MemoryStick,
-  Pause,
-  Play,
   RefreshCw,
-  RotateCcw,
   Settings,
   ShieldCheck,
   ShieldPlus,
@@ -25,11 +21,7 @@ import { AppsTab } from "./components/AppsTab";
 import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 import { ConsoleDrawer } from "./components/ConsoleDrawer";
 import { FilesTab } from "./components/FilesTab";
-import {
-  GamesTab,
-  OPEN_AUTO_PROFILES_EVENT,
-  OPEN_MEDAL_EVENT,
-} from "./components/GamesTab";
+import { GamesTab, OPEN_MEDAL_EVENT } from "./components/GamesTab";
 import { IntroSplash } from "./components/IntroSplash";
 import { OverviewTab } from "./components/OverviewTab";
 import { PostFormatTab } from "./components/PostFormatTab";
@@ -42,7 +34,6 @@ import { TweaksTab } from "./components/TweaksTab";
 import { UpdaterTab } from "./components/UpdaterTab";
 import { VerifiedOptimizationsTab } from "./components/VerifiedOptimizationsTab";
 import { DEFAULT_PROFILE } from "./data/defaultProfile";
-import { normalizeGameAutoProfilesConfig } from "./data/gameAutoProfiles";
 import { TAB_META, isTabId, normalizeTabOrder } from "./data/navigation";
 import { TabOrderContext } from "./components/TabEyebrow";
 import {
@@ -54,15 +45,12 @@ import { PerfMonitorProvider } from "./lib/perfMonitorContext";
 import {
   applyCustomFile,
   applyGameAction,
-  applyGameProfileNow,
   applySelfUpdate,
   checkSelfUpdate,
   checkInstalledWinget,
   checkWingetUpgrades,
   createRestorePoint,
-  dismissPendingGamePrompt,
   getAppVersion,
-  getGameWatcherState,
   getHardwareInfo,
   getPeripheralBatteries,
   getPortablePaths,
@@ -73,15 +61,11 @@ import {
   openFolder,
   optimizeRamNow,
   relaunchAsAdmin,
-  restoreActiveGameSession,
   runTweak,
   saveProfileJson,
   sendWindowsNotification,
-  setGameWatcherPaused,
-  subscribeGameWatcherState,
   subscribeHardwareChanged,
   subscribeTaskLogs,
-  syncGameProfilesConfig,
   takePostUpdateVersion,
   upgradeWingetApp,
 } from "./lib/tauriBridge";
@@ -89,10 +73,8 @@ import type {
   AppItem,
   BatteryAlertSettings,
   CustomFileTask,
-  GameAutoProfilesConfig,
   GameGuide,
   GameModAction,
-  GameWatcherState,
   HardwareInfo,
   PeripheralBatteries,
   PortablePaths,
@@ -113,7 +95,7 @@ interface ToastMessage {
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
   const [windowsUsername, setWindowsUsername] = useState<string>("");
-  const [appVersion, setAppVersion] = useState<string>("v1.7.0");
+  const [appVersion, setAppVersion] = useState<string>("v1.7.1");
   const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateInfo | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -218,100 +200,6 @@ export default function App() {
   }, []);
   const batteryAlertsEnabledRef = useRef(batteryAlerts.enabled);
   batteryAlertsEnabledRef.current = batteryAlerts.enabled;
-
-  // Auto-Perfis por Jogo (Process Watcher Passivo / Anti-Cheat Safe)
-  const gameAutoProfiles = useMemo(
-    () => normalizeGameAutoProfilesConfig(profile.gameAutoProfiles),
-    [profile.gameAutoProfiles]
-  );
-  const changeGameAutoProfiles = useCallback((next: GameAutoProfilesConfig) => {
-    setProfile((prev) => ({ ...prev, gameAutoProfiles: next }));
-  }, []);
-  const [gameWatcherState, setGameWatcherState] = useState<GameWatcherState>({
-    watcherRunning: false,
-    pausedForSession: false,
-    enabled: false,
-    activationMode: "ask",
-    activeSession: null,
-    pendingPrompt: null,
-    runningMatchedProfileId: null,
-    runningMatchedProcess: null,
-  });
-
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    getGameWatcherState()
-      .then(setGameWatcherState)
-      .catch(() => {});
-    subscribeGameWatcherState((st) => setGameWatcherState(st)).then((fn) => {
-      unlisten = fn;
-    });
-    return () => {
-      if (unlisten) unlisten();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!profileLoaded) return;
-    syncGameProfilesConfig(gameAutoProfiles)
-      .then(setGameWatcherState)
-      .catch(() => {});
-  }, [profileLoaded, gameAutoProfiles]);
-
-  const openGameAutoProfiles = useCallback(() => {
-    sessionStorage.setItem(OPEN_AUTO_PROFILES_EVENT, "1");
-    selectTab("games");
-    window.dispatchEvent(new Event(OPEN_AUTO_PROFILES_EVENT));
-  }, [selectTab]);
-
-  const handleRestoreGameSessionGlobal = useCallback(async () => {
-    try {
-      const res = await restoreActiveGameSession();
-      pushToast(res.ok ? "success" : "error", res.message);
-    } catch (e) {
-      pushToast("error", String(e));
-    }
-  }, [pushToast]);
-
-  const handleApplyPendingGamePrompt = useCallback(
-    async (profileId: string) => {
-      try {
-        const res = await applyGameProfileNow(profileId);
-        pushToast(res.ok ? "success" : "error", res.message);
-      } catch (e) {
-        pushToast("error", String(e));
-      }
-    },
-    [pushToast]
-  );
-
-  const handleDismissPendingGamePrompt = useCallback(
-    async (profileId: string) => {
-      try {
-        const next = await dismissPendingGamePrompt(profileId);
-        setGameWatcherState(next);
-        pushToast("info", "Perfil ignorado para esta execução do jogo.");
-      } catch (e) {
-        pushToast("error", String(e));
-      }
-    },
-    [pushToast]
-  );
-
-  const handleToggleGameWatcherPause = useCallback(async () => {
-    try {
-      const next = await setGameWatcherPaused(!gameWatcherState.pausedForSession);
-      setGameWatcherState(next);
-      pushToast(
-        "info",
-        next.pausedForSession
-          ? "Auto-Perfis pausado para esta sessão."
-          : "Auto-Perfis retomado."
-      );
-    } catch (e) {
-      pushToast("error", String(e));
-    }
-  }, [gameWatcherState.pausedForSession, pushToast]);
 
   // Atalhos globais: Ctrl+K abre a paleta, Ctrl+1…9 troca de aba (na ordem da barra lateral)
   useEffect(() => {
@@ -803,45 +691,6 @@ export default function App() {
     }));
     const actions: PaletteCommand[] = [
       {
-        id: "act-auto-profiles",
-        group: "Ações",
-        label: "Abrir Auto-Perfis de Jogos",
-        hint: "Detector passivo ao abrir jogos (VALORANT, FiveM e personalizados)",
-        keywords: "auto perfil jogo detectar valorant fivem resolucao energia vanguard watcher",
-        icon: Activity,
-        run: () => openGameAutoProfiles(),
-      },
-      ...(gameAutoProfiles.enabled
-        ? [
-            {
-              id: "act-auto-profiles-pause",
-              group: "Ações" as const,
-              label: gameWatcherState.pausedForSession
-                ? "Retomar Auto-Perfis de Jogos"
-                : "Pausar Auto-Perfis nesta sessão",
-              hint: gameWatcherState.pausedForSession
-                ? "Volta a detectar jogos configurados"
-                : "Pausa temporariamente sem apagar sua configuração",
-              keywords: "pausar retomar auto perfil jogo watcher desligar",
-              icon: gameWatcherState.pausedForSession ? Play : Pause,
-              run: () => void handleToggleGameWatcherPause(),
-            },
-          ]
-        : []),
-      ...(gameWatcherState.activeSession
-        ? [
-            {
-              id: "act-auto-profiles-restore",
-              group: "Ações" as const,
-              label: `Restaurar perfil ativo (${gameWatcherState.activeSession.profileName})`,
-              hint: "Volta resolução e plano de energia anteriores agora",
-              keywords: "restaurar resolucao perfil ativo jogo voltar monitor",
-              icon: RotateCcw,
-              run: () => void handleRestoreGameSessionGlobal(),
-            },
-          ]
-        : []),
-      {
         id: "act-medal",
         group: "Ações",
         label: "Configurar Medal.tv",
@@ -931,21 +780,7 @@ export default function App() {
       });
     }
     return [...nav, ...actions];
-  }, [
-    selectTab,
-    tabOrder,
-    runRamOptimize,
-    pushToast,
-    scanHardwareNow,
-    portablePaths,
-    hardware?.isAdmin,
-    openGameAutoProfiles,
-    gameAutoProfiles.enabled,
-    gameWatcherState.pausedForSession,
-    gameWatcherState.activeSession,
-    handleToggleGameWatcherPause,
-    handleRestoreGameSessionGlobal,
-  ]);
+  }, [selectTab, tabOrder, runRamOptimize, pushToast, scanHardwareNow, portablePaths, hardware?.isAdmin]);
 
   const bootProgress =
     15 +
@@ -992,9 +827,6 @@ export default function App() {
         activeTaskLabel={activeTaskLabel}
         batteries={batteries}
         onRefreshBatteries={refreshBatteries}
-        gameWatcherState={gameWatcherState}
-        onOpenGameProfiles={openGameAutoProfiles}
-        onRestoreGameSession={() => void handleRestoreGameSessionGlobal()}
       />
 
       <PerfMonitorProvider>
@@ -1118,10 +950,6 @@ export default function App() {
               onNotify={pushToast}
               medalPreset={profile.medalPreset ?? null}
               onSaveMedalPreset={(preset) => setProfile((prev) => ({ ...prev, medalPreset: preset }))}
-              gameAutoProfiles={gameAutoProfiles}
-              gameWatcherState={gameWatcherState}
-              onChangeGameAutoProfiles={changeGameAutoProfiles}
-              onChangeGameWatcherState={setGameWatcherState}
             />
           )}
 
@@ -1207,70 +1035,6 @@ export default function App() {
       />
 
       <CommandPalette open={paletteOpen} commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
-
-      {/* Floating Game Detected Prompt ("Perguntar antes" — visível em qualquer aba) */}
-      {gameWatcherState.pendingPrompt && !gameWatcherState.activeSession && !showIntro && (
-        <div
-          role="dialog"
-          aria-label="Perfil de jogo detectado"
-          className="fixed bottom-12 left-5 z-[56] w-[360px] max-w-[calc(100vw-2.5rem)] rounded-xl border border-white/25 bg-[#0C0C0F]/95 backdrop-blur-xl p-3.5 shadow-[0_16px_48px_rgba(0,0,0,0.9)] space-y-2.5 animate-view-enter"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="space-y-0.5 min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                <span className="text-[10px] font-mono-code uppercase tracking-wider text-zinc-400">
-                  Jogo detectado
-                </span>
-              </div>
-              <div className="text-xs font-semibold text-white truncate">
-                {gameWatcherState.pendingPrompt.profileName}{" "}
-                <span className="font-mono-code font-normal text-zinc-500">
-                  ({gameWatcherState.pendingPrompt.matchedProcess})
-                </span>
-              </div>
-            </div>
-            <button
-              onClick={() => openGameAutoProfiles()}
-              className="text-[11px] text-zinc-400 hover:text-white cursor-pointer shrink-0"
-            >
-              Configurar
-            </button>
-          </div>
-
-          {gameWatcherState.pendingPrompt.actionsSummary.length > 0 && (
-            <p className="text-[11.5px] text-zinc-300 leading-snug">
-              {gameWatcherState.pendingPrompt.actionsSummary.join(" · ")}
-            </p>
-          )}
-
-          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            <button
-              onClick={() =>
-                void handleApplyPendingGamePrompt(gameWatcherState.pendingPrompt!.profileId)
-              }
-              className="btn-mono-primary flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11.5px] cursor-pointer"
-            >
-              <Play className="w-3 h-3 fill-current" />
-              Aplicar
-            </button>
-            <button
-              onClick={() =>
-                void handleDismissPendingGamePrompt(gameWatcherState.pendingPrompt!.profileId)
-              }
-              className="btn-mono-secondary px-2.5 py-1.5 rounded-lg text-[11.5px] cursor-pointer"
-            >
-              Ignorar
-            </button>
-            <button
-              onClick={() => void handleToggleGameWatcherPause()}
-              className="btn-mono-secondary px-2.5 py-1.5 rounded-lg text-[11.5px] text-zinc-400 hover:text-white cursor-pointer"
-            >
-              Pausar hoje
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Monochrome Toast Notification (embaixo à direita: não cobre os botões do cabeçalho) */}
       {toast && !showIntro && (

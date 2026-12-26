@@ -1,6 +1,6 @@
 # ForgePC — Documentação de Contexto do Projeto
 
-> **Guia de referência rápida** para entender a arquitetura, localizar qualquer arquivo/módulo e evoluir o **ForgePC** com segurança em sessões futuras (atualizado para `v1.6.0`).
+> **Guia de referência rápida** para entender a arquitetura, localizar qualquer arquivo/módulo e evoluir o **ForgePC** com segurança em sessões futuras (atualizado para `v1.7.1`).
 
 ## O que é o ForgePC?
 
@@ -40,7 +40,7 @@ Ordem padrão definida em `src/data/navigation.ts` (`TAB_ORDER` / `TabId` em `sr
 2. **`postformat` — Pós-Formatação** (`PostFormatTab.tsx`): Assistente passo a passo em 7 etapas para PCs recém-formatados (visual/tema do Windows, taxa de atualização máxima dos monitores em Hz, tweaks essenciais, drivers/BIOS, instalação de aplicativos, configurações e resumo final).
 3. **`storage` — Armazenamento** (`StorageTab.tsx`): Analisador visual de espaço em disco estilo **SpaceSniffer** com treemap squarified aninhado em tempo real, scanner paralelo em Rust, filtros rápidos, maiores arquivos, limpeza segura (Lixeira / exclusão direta com proteção de pastas críticas do Windows) e esvaziar Lixeira.
 4. **`apps` — Aplicativos** (`AppsTab.tsx`): Catálogo personalizável de softwares via `winget`, GitHub Releases e links diretos, instalação em lote, pasta de instalação customizada e detecção real do que já está instalado.
-5. **`games` — Jogos & Mods** (`GamesTab.tsx` + `ReShadePanel.tsx` + `FivemKeybindsPanel.tsx` + `MedalConfigPanel.tsx` + `GameAutoProfilesPanel.tsx`): Guias e automações para GTA V / FiveM (presets gráficos, mods gráficos KS, mod de som com backup, limpeza de cache, ReShade, editor de keybinds), VALORANT (resoluções esticadas NVIDIA customizadas + tela cheia), **Medal.tv** (edição direta do SQLite com backup/restauração) e **Auto-Perfis por Jogo** (detector passivo via `WTSEnumerateProcessesW`, opt-in, modos Perguntar antes/Automático/Preparar antes de abrir e restauração automática ao sair).
+5. **`games` — Jogos & Mods** (`GamesTab.tsx` + `ReShadePanel.tsx` + `FivemKeybindsPanel.tsx` + `MedalConfigPanel.tsx`): Guias e automações para GTA V / FiveM (presets gráficos, mods gráficos KS, mod de som com backup, limpeza de cache, ReShade, editor de keybinds), VALORANT (resoluções esticadas NVIDIA customizadas + tela cheia) e **Medal.tv** (edição direta do SQLite com backup/restauração).
 6. **`files` — Addons & Dotfiles** (`FilesTab.tsx`): Aplicação/backup de configurações e arquivos personalizados (incluindo config do Vencord, VS Code e Git).
 7. **`skills` — Skills de IA** (`SkillsTab.tsx`): Catálogo e instalador de skills de IA para agentes (Antigravity, Claude Code, Cursor, etc.).
 8. **`tweaks` — Otimização** (`TweaksTab.tsx`): Modos rápidos de 1 clique (*Destravar*, *Modo Jogo*, *Limpeza Profunda*), tweaks reversíveis do Windows com leitura de estado real, Ponto de Restauração, encerramento seguro de processos pesados, limpeza de RAM/Temp, Gerenciador de Inicialização (Startup) e Benchmark/Troca de DNS.

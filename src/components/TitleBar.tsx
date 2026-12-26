@@ -1,6 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  Activity,
   BatteryCharging,
   BatteryFull,
   BatteryLow,
@@ -9,7 +8,6 @@ import {
   Headphones,
   Minus,
   Mouse,
-  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Square,
@@ -17,7 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { isTauriEnv, relaunchAsAdmin } from "../lib/tauriBridge";
-import type { GameWatcherState, MouseBatteryInfo, PeripheralBatteries } from "../types";
+import type { MouseBatteryInfo, PeripheralBatteries } from "../types";
 
 interface TitleBarProps {
   isAdmin: boolean;
@@ -25,9 +23,6 @@ interface TitleBarProps {
   activeTaskLabel: string | null;
   batteries: PeripheralBatteries;
   onRefreshBatteries?: () => void;
-  gameWatcherState?: GameWatcherState | null;
-  onOpenGameProfiles?: () => void;
-  onRestoreGameSession?: () => void;
 }
 
 export function TitleBar({
@@ -36,9 +31,6 @@ export function TitleBar({
   activeTaskLabel,
   batteries,
   onRefreshBatteries,
-  gameWatcherState,
-  onOpenGameProfiles,
-  onRestoreGameSession,
 }: TitleBarProps) {
   const handleMin = async () => {
     if (isTauriEnv()) await getCurrentWindow().minimize();
@@ -141,57 +133,6 @@ export function TitleBar({
 
       {/* Right Status Controls */}
       <div className="flex items-center gap-1.5 shrink-0">
-        {gameWatcherState?.activeSession ? (
-          <div className="flex items-center rounded-md border border-emerald-400/35 bg-emerald-500/15 overflow-hidden text-[11px] font-mono-code">
-            <button
-              onClick={() => onOpenGameProfiles?.()}
-              title="Abrir painel de Auto-Perfis de Jogos"
-              className="flex items-center gap-1.5 px-2.5 py-1 text-emerald-100 hover:bg-emerald-500/20 transition-colors cursor-pointer"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
-              <span className="max-w-[160px] truncate">
-                {gameWatcherState.activeSession.profileName}
-                {gameWatcherState.activeSession.appliedResolution
-                  ? ` · ${gameWatcherState.activeSession.appliedResolution.split(" ")[0]}`
-                  : ""}
-              </span>
-            </button>
-            <button
-              onClick={() => onRestoreGameSession?.()}
-              title="Restaurar resolução e plano de energia agora"
-              aria-label="Restaurar perfil de jogo ativo"
-              className="px-2 py-1 border-l border-emerald-400/25 text-emerald-200 hover:bg-emerald-400/25 hover:text-white transition-colors cursor-pointer flex items-center gap-1"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span className="hidden sm:inline">Restaurar</span>
-            </button>
-          </div>
-        ) : gameWatcherState?.pendingPrompt ? (
-          <button
-            onClick={() => onOpenGameProfiles?.()}
-            title="Jogo detectado — clique para aplicar ou ignorar"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-white/35 bg-white/15 hover:bg-white/20 text-[11px] font-medium text-white transition-colors cursor-pointer"
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-            <span>{gameWatcherState.pendingPrompt.profileName} detectado</span>
-          </button>
-        ) : gameWatcherState?.enabled ? (
-          <button
-            onClick={() => onOpenGameProfiles?.()}
-            title="Auto-Perfis de Jogos armado — clique para pausar ou configurar"
-            className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.08] text-[11px] font-mono-code text-zinc-300 transition-colors cursor-pointer"
-          >
-            <Activity className="w-3 h-3 text-zinc-400" />
-            <span>
-              {gameWatcherState.pausedForSession
-                ? "Auto-Perfis: Pausa"
-                : gameWatcherState.activationMode === "auto"
-                  ? "Auto-Perfis: Auto"
-                  : "Auto-Perfis: Aviso"}
-            </span>
-          </button>
-        ) : null}
-
         {batteries.controller && renderPeripheralPill(batteries.controller, "controller")}
         {batteries.headset && renderPeripheralPill(batteries.headset, "headset")}
         {batteries.mouse && renderPeripheralPill(batteries.mouse, "mouse")}

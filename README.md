@@ -12,11 +12,10 @@ Todos os dados do usuário (perfil, downloads, backups e plugins) ficam armazena
 - **Pós-Formatação (Assistente em 7 etapas):** fluxo guiado para PC recém-formatado cobrindo tema/visual, taxa de atualização máxima dos monitores (Hz), tweaks essenciais, drivers, instalação de apps e configurações iniciais.
 - **Armazenamento (estilo SpaceSniffer):** scanner paralelo nativo em Rust com mapa visual **Squarified Treemap** aninhado em tempo real, filtros rápidos, maiores arquivos, proteção contra exclusão de pastas críticas do Windows e limpeza segura (Lixeira ou permanente).
 - **Aplicativos Sempre Atualizados:** instalação em lote via `winget`, GitHub Releases e links diretos, com pasta de instalação personalizável e detecção real do que já está instalado.
-- **Jogos & Mods (GTA V / FiveM, VALORANT, Medal.tv e Auto-Perfis):**
+- **Jogos & Mods (GTA V / FiveM, VALORANT e Medal.tv):**
   - **FiveM / GTA V:** presets gráficos (2K Ultra / Full HD Low) com injeção automática da GPU em `gta5_settings.xml`, pacotes gráficos KS (IKSI/IKSM), mod de som com backup/restauração, limpeza de cache, configurador de **ReShade** e editor de keybinds (`user.xml` / `fivem.cfg`).
   - **VALORANT:** criação nativa de resoluções esticadas na NVIDIA (`1568x1080`, `1024`, `1100`) e configuração de Tela Cheia.
   - **Medal.tv:** editor direto do banco SQLite do Medal (atalho e duração do clipe, faixas de áudio, qualidade, pasta de clipes, Discord RPC) com backup automático antes de gravar.
-  - **Auto-Perfis por Jogo (Detector Passivo / Anti-Cheat Safe):** detecção passiva via `WTSEnumerateProcessesW` (zero `OpenProcess`, zero hooks/WinExp), desligado por padrão, modos **Perguntar antes** (recomendado) ou **Automático**, botão **Pausar hoje**, modo **Preparar antes de abrir** (recomendado para VALORANT / Riot Vanguard) e restauração automática da resolução e plano de energia ao fechar o jogo.
 - **Addons & Dotfiles:** backup e aplicação automatizada de arquivos de configuração (como Vencord, VS Code e Git).
 - **Skills de IA:** catálogo e instalador de skills/prompts para agentes de IA (Antigravity, Claude Code, Cursor, etc.).
 - **Otimização:** modos rápidos de 1 clique (*Destravar*, *Modo Jogo*, *Limpeza Profunda*), tweaks reversíveis do Windows, encerramento seguro de processos pesados, limpeza de RAM/Temp, Gerenciador de Inicialização e Benchmark/Troca de DNS.

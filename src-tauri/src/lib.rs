@@ -5,7 +5,6 @@ mod drivers_bios;
 mod fivem_keybinds;
 mod fivem_mods;
 mod fivem_reshade;
-mod game_profiles;
 mod hardware;
 mod medal_config;
 mod models;
@@ -25,16 +24,15 @@ mod win_notify;
 
 use models::{
     ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, DriverBiosScanReport,
-    FivemCacheStatus, FivemGraphicsStatus, FivemKeybindsStatus, FivemPluginStatus,
-    GameAutoProfilesConfig, GameModAction, GameWatcherState, HardwareInfo, HeavyProcess,
-    KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MedalConfig, MedalStatus,
-    MonitorDisplayInfo, PeripheralBatteries, PortablePaths, QuickModeResult, RamCleanResult,
-    ReShadeConfig, ReShadeStatus, SelfUpdateInfo, StartupItem, StorageDeleteResult,
+    FivemCacheStatus, FivemGraphicsStatus, FivemKeybindsStatus, FivemPluginStatus, GameModAction,
+    HardwareInfo, HeavyProcess, KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MedalConfig,
+    MedalStatus, MonitorDisplayInfo, PeripheralBatteries, PortablePaths, QuickModeResult,
+    RamCleanResult, ReShadeConfig, ReShadeStatus, SelfUpdateInfo, StartupItem, StorageDeleteResult,
     StorageDriveInfo, StorageSubtreeResponse, TaskResult, UserProfile, ValorantDisplayStatus,
     VerifiedBatchItemResult, VerifiedIniTarget, VerifiedOptimizationsStatus, WingetUpgradeItem,
 };
 use std::fs;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 #[tauri::command]
 fn get_fivem_plugin_status() -> FivemPluginStatus {
@@ -1019,66 +1017,9 @@ async fn apply_verified_optimizations_batch(
     })
 }
 
-#[tauri::command]
-fn sync_game_profiles_config(
-    app: AppHandle,
-    config: GameAutoProfilesConfig,
-) -> GameWatcherState {
-    game_profiles::sync_game_profiles_config(&app, config)
-}
-
-#[tauri::command]
-fn get_game_watcher_state() -> GameWatcherState {
-    game_profiles::get_game_watcher_state()
-}
-
-#[tauri::command]
-fn set_game_watcher_paused(app: AppHandle, paused: bool) -> GameWatcherState {
-    game_profiles::set_game_watcher_paused(&app, paused)
-}
-
-#[tauri::command]
-async fn apply_game_profile_now(app: AppHandle, profile_id: String) -> TaskResult {
-    tokio::task::spawn_blocking(move || game_profiles::apply_game_profile_now(&app, &profile_id))
-        .await
-        .unwrap_or_else(|e| TaskResult {
-            ok: false,
-            message: e.to_string(),
-            detail: None,
-        })
-}
-
-#[tauri::command]
-fn dismiss_pending_game_prompt(app: AppHandle, profile_id: String) -> GameWatcherState {
-    game_profiles::dismiss_pending_game_prompt(&app, &profile_id)
-}
-
-#[tauri::command]
-async fn restore_active_game_session(app: AppHandle) -> TaskResult {
-    tokio::task::spawn_blocking(move || game_profiles::restore_active_game_session(&app))
-        .await
-        .unwrap_or_else(|e| TaskResult {
-            ok: false,
-            message: e.to_string(),
-            detail: None,
-        })
-}
-
-#[tauri::command]
-async fn list_running_process_names() -> Vec<String> {
-    tokio::task::spawn_blocking(game_profiles::list_running_process_names)
-        .await
-        .unwrap_or_default()
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
-                game_profiles::restore_on_app_exit(window.app_handle());
-            }
-        })
         .setup(|app| {
             self_updater::finish_pending_update();
             let handle = app.handle().clone();
@@ -1185,14 +1126,7 @@ pub fn run() {
             get_verified_optimizations_status,
             apply_verified_optimization,
             revert_verified_ini_backup,
-            apply_verified_optimizations_batch,
-            sync_game_profiles_config,
-            get_game_watcher_state,
-            set_game_watcher_paused,
-            apply_game_profile_now,
-            dismiss_pending_game_prompt,
-            restore_active_game_session,
-            list_running_process_names
+            apply_verified_optimizations_batch
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao iniciar ForgePC");
