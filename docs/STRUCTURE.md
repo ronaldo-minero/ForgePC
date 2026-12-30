@@ -1,6 +1,6 @@
 # Mapa Completo de Pastas e Arquivos
 
-Este documento descreve **o que é cada pasta e cada arquivo** no repositório do **ForgePC** (`v1.8.0`) para localização instantânea durante manutenção ou novas features.
+Este documento descreve **o que é cada pasta e cada arquivo** no repositório do **ForgePC** (`v1.9.0`) para localização instantânea durante manutenção ou novas features.
 
 ---
 
@@ -45,6 +45,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `src/lib/perfMonitorContext.tsx` | Contexto React (`PerfMonitorProvider` / `usePerfMonitor`) que assina o stream `perf-snapshot`, mantém buffer circular de histórico (30s / 60s / 180s), pausa/retoma e sincroniza gráficos ao vivo entre abas. |
 | `src/lib/batteryAlerts.ts` | Regras de notificação de bateria dos periféricos (mouse/headset/controle): normalização de configuração, gatilhos de bateria baixa e 100%, e histerese anti-spam (+5%). |
 | `src/lib/fivemCitizens.ts` | Catálogo de escolhas de Citizen do FiveM para Modo Bonito (`ks_v3` / manter) e Modo Batata (`priv_psiu` / `massinha_catatau` / manter) e formatadores de status/progresso. |
+| `src/lib/profileMerge.ts` | `mergeProfileWithDefaults`: junta o `profile.json` salvo com o catálogo embutido. Perfil de versão antiga recebe as correções do catálogo por id (mantendo apps próprios, tweaks e o conteúdo capturado dos dotfiles); perfil atual volta como está (itens apagados pelo usuário não reaparecem). |
 | `src/lib/introSounds.ts` | Sintetizador Web Audio sem arquivos externos para os efeitos sonoros da abertura `IntroSplash` (tensão grave, impacto da forja, acorde e brilhos agudos). |
 | `src/lib/treemap.ts` | Motor de layout **Squarified Treemap Aninhado** (algoritmo Bruls-Huizing-van Wijk) usado na aba Armazenamento, além de formatadores (`formatBytes`, `formatCompactCount`, `formatTimestamp`) e paletas visuais (`classic`, `category`, `mono`). |
 
@@ -109,6 +110,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `lib.rs` | **Registro central** de todos os 24 módulos de domínio e de todos os `#[tauri::command]` no `tauri::generate_handler![...]`, além do `.setup(...)` inicial. |
 | `models.rs` | **Todas as structs serializáveis (`Serialize`/`Deserialize`)** trocadas entre Rust e TypeScript (sempre com `#[serde(rename_all = "camelCase")]`). |
 | `system_ops.rs` | Operações centrais do sistema: `emit_log`, caminhos portáteis (`ForgePC_Data`), expansão de variáveis `%ENV%`, elevação UAC (`relaunch_as_admin`), abrir Explorer, downloads streaming, extração ZIP, instalação via `winget`/GitHub/direto, upgrades `winget`, skills de IA, Ponto de Restauração e presets gráficos do FiveM. |
+| `winget.rs` | `winget_status`/`repair_winget`: checa se o `winget` responde e, se não, registra de novo o Instalador de Aplicativo (com fallback para a página dele na Microsoft Store). Usado pelo preflight da fila do assistente Pós-Formatação. |
 | `hardware.rs` | Varredura de hardware via PowerShell/CIM + registro (VRAM 64-bit real), detecção de marcas de periféricos (incluindo VID USB) e geração de recomendações automáticas de drivers. |
 | `verified_optimizations.rs` | Motor completo da aba **Ajustes Verificados**: leitura real de estado das 12 otimizações de Windows + 4 `.ini`/`.conf`, verificação de disco SSD/NVMe do sistema (guardrail do `SysMain`), cálculo de pool de VRAM (`r.Streaming.PoolSize`), descoberta de arquivos `Engine.ini`/`Input.ini`/`dxvk.conf`, validação estrita de caminhos/extensões, parser/merge não destrutivo de `.ini`/`.conf` (com suporte a UTF-8 BOM, comentários `#`/`;` e chaves/seções duplicadas), backup `.forgepc.bak` com rollback atômico e 11 testes unitários/regressão. |
 | `tweaks.rs` | Motor dos tweaks reversíveis da aba **Otimização** e assistente **Pós-Formatação**: scripts PowerShell documentados para aplicar/reverter ajustes de registro/`powercfg`, leitura do estado real no sistema (`get_tweaks_state`) e detecção/aplicação da maior taxa de atualização (Hz) por monitor. |

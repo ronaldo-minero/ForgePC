@@ -9,7 +9,7 @@ Todos os dados do usuário (perfil, downloads, backups e plugins) ficam armazena
 ## Principais Recursos
 
 - **Hardware & Início:** diagnóstico completo de CPU, GPU (+ VRAM real de 64 bits), placa-mãe, RAM, discos e periféricos USB/wireless (com nível de bateria na barra de título e notificações nativas do Windows), gráficos de telemetria ao vivo, recomendações automáticas de drivers e presets rápidos.
-- **Pós-Formatação (Assistente em 7 etapas):** fluxo guiado para PC recém-formatado cobrindo tema/visual, taxa de atualização máxima dos monitores (Hz), tweaks essenciais, drivers, instalação de apps e configurações iniciais.
+- **Pós-Formatação (Assistente em 7 etapas):** fluxo guiado para PC recém-formatado cobrindo tema/visual, taxa de atualização máxima dos monitores (Hz), tweaks essenciais, drivers, instalação de apps (com checagem e reparo do `winget` antes da fila) e configurações iniciais.
 - **Armazenamento (estilo SpaceSniffer & Limpeza Rápida):** scanner paralelo nativo em Rust com mapa visual **Squarified Treemap** aninhado em tempo real, painel de **Limpeza Rápida** com whitelist segura de caches reconstruíveis e detecção de pastas pesadas (hotspots), filtros rápidos, maiores arquivos, proteção contra exclusão de pastas críticas do Windows e limpeza segura (Lixeira ou permanente).
 - **Aplicativos Sempre Atualizados:** instalação em lote via `winget`, GitHub Releases e links diretos, com pasta de instalação personalizável e detecção real do que já está instalado.
 - **Jogos & Mods (GTA V / FiveM, VALORANT e Medal.tv):**
@@ -30,7 +30,23 @@ Todos os dados do usuário (perfil, downloads, backups e plugins) ficam armazena
 
 ## Desenvolvimento e Testes
 
-Requisitos: **Node.js 20+**, **Rust (`cargo`)** e **WebView2 Runtime** (Windows 10/11).
+Requisitos: **Node.js 20+**, **Rust (`cargo`, toolchain MSVC)**, **Visual Studio 2022 Build Tools com C++ e Windows 11 SDK** e **WebView2 Runtime** (Windows 10/11).
+
+Ambiente do zero (Windows recém-formatado):
+
+```powershell
+winget install -e --id Git.Git
+winget install -e --id GitHub.cli
+winget install -e --id OpenJS.NodeJS.LTS
+winget install -e --id Rustlang.Rustup
+winget install -e --id Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.Windows11SDK.26100 --includeRecommended"
+gh auth login
+git config --global user.name "SEU_NOME"
+git config --global user.email "SEU_EMAIL"
+gh repo clone ronaldo-minero/ForgePC
+```
+
+O auto-updater não usa chave de assinatura (só SHA-256 no `latest.json`): o que protege os updates é o acesso à conta GitHub e o repositório continuar público.
 
 ```powershell
 # Instalar dependências do frontend

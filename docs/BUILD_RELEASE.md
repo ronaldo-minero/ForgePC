@@ -2,7 +2,7 @@
 
 ## 1. Desenvolvimento Local e Validação
 
-Requisitos: **Node.js 20+**, **Rust (`cargo`)** e **WebView2 Runtime** (nativo no Windows 10/11).
+Requisitos: **Node.js 20+**, **Rust (`cargo`, toolchain MSVC)**, **Visual Studio 2022 Build Tools** (workload `VCTools` + Windows 11 SDK 26100) e **WebView2 Runtime** (nativo no Windows 10/11). Comandos `winget` para montar o ambiente do zero estão no `README.md` (seção Desenvolvimento).
 
 ```powershell
 # Instalar dependências frontend

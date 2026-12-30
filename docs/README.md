@@ -1,6 +1,6 @@
 # ForgePC — Documentação de Contexto do Projeto
 
-> **Guia de referência rápida** para entender a arquitetura, localizar qualquer arquivo/módulo e evoluir o **ForgePC** com segurança em sessões futuras (atualizado para `v1.8.0`).
+> **Guia de referência rápida** para entender a arquitetura, localizar qualquer arquivo/módulo e evoluir o **ForgePC** com segurança em sessões futuras (atualizado para `v1.9.0`).
 
 ## O que é o ForgePC?
 
@@ -38,7 +38,7 @@ Repositório oficial (público para auto-atualização): `https://github.com/ron
 | :--- | :--- | :--- | :--- |
 | **Shell, Navegação, Atalhos & Paleta** | `src/App.tsx`, `src/components/TitleBar.tsx`, `Sidebar.tsx`, `CommandPalette.tsx`, `IntroSplash.tsx`, `src/data/navigation.ts` | `src-tauri/src/lib.rs`, `start_menu.rs`, `system_ops.rs` | `ForgePC_Data/profile.json` |
 | **Hardware, Telemetria ao Vivo & Baterias** | `src/components/OverviewTab.tsx`, `MetricInspectorPanel.tsx`, `TelemetryChart.tsx`, `src/lib/perfMonitorContext.tsx`, `src/lib/batteryAlerts.ts` | `hardware.rs`, `perf_monitor.rs`, `device_watcher.rs`, `mouse_battery.rs`, `win_notify.rs` | Eventos `perf-snapshot` e `hardware-changed`; testes `perf_monitor`, `mouse_battery`, `win_notify` |
-| **Assistente Pós-Formatação (7 etapas)** | `src/components/PostFormatTab.tsx` | `tweaks.rs`, `display_nvidia.rs`, `dns_bench.rs`, `system_ops.rs`, `medal_config.rs` | Reaproveita módulos de tweaks, apps, DNS e jogos |
+| **Assistente Pós-Formatação (7 etapas)** | `src/components/PostFormatTab.tsx` | `winget.rs`, `tweaks.rs`, `display_nvidia.rs`, `dns_bench.rs`, `system_ops.rs`, `medal_config.rs` | Reaproveita módulos de tweaks, apps, DNS e jogos |
 | **Armazenamento (SpaceSniffer) & Limpeza Rápida** | `src/components/StorageTab.tsx`, `QuickCleanupPanel.tsx`, `src/lib/treemap.ts` | `storage_scanner.rs`, `quick_cleanup.rs` | Evento `storage-scan-progress`; testes `quick_cleanup` |
 | **Apps, Winget, Dotfiles & Skills de IA** | `src/components/AppsTab.tsx`, `FilesTab.tsx`, `SkillsTab.tsx`, `src/data/defaultProfile.ts`, `aiSkills.ts`, `vencordConfig.ts` | `system_ops.rs` | `ForgePC_Data/downloads/` |
 | **FiveM · Gráficos (2K Ultra / Low) & Citizens** | `src/components/GamesTab.tsx`, `src/lib/fivemCitizens.ts` | `fivem_citizens.rs`, `system_ops.rs` (`modo_lindo.xml`, `modo_batata.xml`) | Release `plugins-fivem-citizens-v1`, cache `ForgePC_Data/plugins/citizens/`, alvo `%LOCALAPPDATA%\FiveM\FiveM.app\citizen` e `%APPDATA%\CitizenFX\gta5_settings.xml`; testes `tests/fivemCitizens.test.ts` + `fivem_citizens::tests` |
