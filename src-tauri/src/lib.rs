@@ -1,4 +1,5 @@
 mod device_watcher;
+mod disk_health;
 mod display_nvidia;
 mod dns_bench;
 mod drivers_bios;
@@ -25,7 +26,8 @@ mod verified_optimizations;
 mod win_notify;
 
 use models::{
-    ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, DriverBiosScanReport,
+    ActiveDnsInfo, AppItem, CustomFileTask, DiskHealthScanResult, DnsBenchResult,
+    DriverBiosScanReport,
     FivemCacheStatus, FivemCitizensStatus, FivemGraphicsStatus, FivemKeybindsStatus,
     FivemPluginStatus, GameModAction,
     HardwareInfo, HeavyProcess, KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MedalConfig,
@@ -127,6 +129,13 @@ async fn get_hardware_info() -> Result<HardwareInfo, String> {
     tokio::task::spawn_blocking(hardware::scan_hardware)
         .await
         .map_err(|e| format!("Erro na thread de hardware: {}", e))?
+}
+
+#[tauri::command]
+async fn get_disk_health_report() -> Result<DiskHealthScanResult, String> {
+    tokio::task::spawn_blocking(disk_health::scan_disk_health)
+        .await
+        .map_err(|e| format!("Erro na thread de saúde de discos: {}", e))?
 }
 
 #[tauri::command]
@@ -1081,6 +1090,7 @@ pub fn run() {
             send_windows_notification,
             get_peripheral_batteries,
             get_hardware_info,
+            get_disk_health_report,
             get_portable_paths,
             load_profile_json,
             save_profile_json,

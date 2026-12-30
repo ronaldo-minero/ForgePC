@@ -25,6 +25,14 @@ pub struct DiskInfo {
     pub wear_percent: Option<u32>,
     #[serde(default)]
     pub power_on_hours: Option<u64>,
+    #[serde(default)]
+    pub power_on_count: Option<u64>,
+    #[serde(default)]
+    pub health_percent: Option<u8>,
+    #[serde(default)]
+    pub caution_sensor_count: Option<usize>,
+    #[serde(default)]
+    pub bad_sensor_count: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1009,4 +1017,76 @@ pub struct WingetStatus {
     pub available: bool,
     pub version: Option<String>,
     pub message: String,
+}
+
+// ============================================================
+// Disk Health / S.M.A.R.T. Diagnostics (CrystalDiskInfo-style)
+// ============================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartAttribute {
+    pub id: String,
+    pub name: String,
+    pub current: Option<u8>,
+    pub worst: Option<u8>,
+    pub threshold: Option<u8>,
+    pub raw_value: u64,
+    pub raw_hex: String,
+    pub display_value: String,
+    /// "good" | "caution" | "bad" | "unknown"
+    pub status: String,
+    pub issue_reason: Option<String>,
+    pub is_critical: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskSmartReport {
+    pub device_index: u32,
+    pub device_path: String,
+    pub drive_letters: Vec<String>,
+    pub model: String,
+    pub serial_number: Option<String>,
+    pub firmware: Option<String>,
+    pub media_type: String,
+    pub bus_type: String,
+    pub interface_label: String,
+    pub size_bytes: u64,
+    pub size_gb: f64,
+    pub rotation_rate_rpm: Option<u32>,
+    /// "good" | "caution" | "bad" | "unknown"
+    pub health_status: String,
+    pub health_label: String,
+    pub health_percent: Option<u8>,
+    pub temperature_c: Option<i32>,
+    pub temp_status: String,
+    pub power_on_count: Option<u64>,
+    pub start_stop_count: Option<u64>,
+    pub power_on_hours: Option<u64>,
+    pub total_host_reads_gb: Option<f64>,
+    pub total_host_writes_gb: Option<f64>,
+    pub unsafe_shutdowns: Option<u64>,
+    pub available_spare_percent: Option<u8>,
+    pub available_spare_threshold: Option<u8>,
+    pub percentage_used: Option<u8>,
+    pub media_errors: Option<u64>,
+    pub features: Vec<String>,
+    pub attributes: Vec<SmartAttribute>,
+    pub caution_count: usize,
+    pub bad_count: usize,
+    pub alerts: Vec<String>,
+    pub smart_source: String,
+    pub requires_admin_for_smart: bool,
+    pub smart_note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskHealthScanResult {
+    pub disks: Vec<DiskSmartReport>,
+    pub is_admin: bool,
+    pub scanned_at: String,
+    pub total_caution_sensors: usize,
+    pub total_bad_sensors: usize,
 }

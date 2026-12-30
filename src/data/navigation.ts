@@ -28,8 +28,8 @@ export const TAB_META: Record<TabId, { label: string; hint: string; keywords: st
   },
   storage: {
     label: "Armazenamento",
-    hint: "Mapa visual do disco e limpeza segura",
-    keywords: "armazenamento disco espaco spacesniffer treemap limpar lixeira arquivos grandes pasta",
+    hint: "Mapa visual do disco, limpeza segura e saúde S.M.A.R.T. (CrystalDisk)",
+    keywords: "armazenamento disco espaco spacesniffer treemap limpar lixeira arquivos grandes pasta smart crystaldisk saude ssd hd nvme sata ciclos horas temperatura sensores bad sectors",
   },
   apps: {
     label: "Aplicativos",

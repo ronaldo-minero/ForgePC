@@ -255,6 +255,54 @@ progress.forge-progress::-moz-progress-bar {
   transition: inline-size 260ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Disk Health S.M.A.R.T. <progress> with semantic status color via --health-bar-fill */
+progress.forge-health-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  height: 7px;
+  width: 100%;
+  display: block;
+}
+
+progress.forge-health-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+progress.forge-health-progress::-webkit-progress-value {
+  background: var(--health-bar-fill, #38bdf8);
+  border-radius: 9999px;
+  transition: inline-size 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+progress.forge-health-progress::-moz-progress-bar {
+  background: var(--health-bar-fill, #38bdf8);
+  border-radius: 9999px;
+  transition: inline-size 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Responsive S.M.A.R.T. table container with sticky header */
+.smart-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(520px, 64vh);
+  container-type: inline-size;
+}
+
+.smart-table-wrapper table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+
+.smart-table-wrapper thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
 /* Native <dialog> backdrop for confirmation modals */
 dialog.forge-dialog {
   margin: auto;

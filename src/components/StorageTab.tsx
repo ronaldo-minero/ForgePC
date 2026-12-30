@@ -16,6 +16,7 @@ import {
   FolderOpen,
   FolderSearch,
   HardDrive,
+  HeartPulse,
   Home,
   Layers,
   List,
@@ -68,13 +69,18 @@ import type {
   StorageScanProgress,
   StorageSubtreeResponse,
 } from "../types";
+import { DiskHealthPanel } from "./DiskHealthPanel";
 import { QuickCleanupPanel } from "./QuickCleanupPanel";
 import { SpotlightCard } from "./SpotlightCard";
 import { TabEyebrow } from "./TabEyebrow";
 
+export const OPEN_DISK_HEALTH_EVENT = "forgepc-open-disk-health";
+
 interface StorageTabProps {
   onNotify: (kind: "success" | "error" | "info", text: string) => void;
 }
+
+type StorageSection = "visual" | "smart";
 
 type InspectorView = "inspector" | "largest" | "list";
 
@@ -144,6 +150,31 @@ function getParentPathLabel(fullPath: string): string {
 }
 
 export function StorageTab({ onNotify }: StorageTabProps) {
+  const [section, setSection] = useState<StorageSection>(() => {
+    try {
+      if (sessionStorage.getItem(OPEN_DISK_HEALTH_EVENT) === "1") {
+        sessionStorage.removeItem(OPEN_DISK_HEALTH_EVENT);
+        return "smart";
+      }
+    } catch {
+      // ignore SSR/storage errors
+    }
+    return "visual";
+  });
+
+  useEffect(() => {
+    const onOpenHealth = () => {
+      try {
+        sessionStorage.removeItem(OPEN_DISK_HEALTH_EVENT);
+      } catch {
+        // ignore
+      }
+      setSection("smart");
+    };
+    window.addEventListener(OPEN_DISK_HEALTH_EVENT, onOpenHealth);
+    return () => window.removeEventListener(OPEN_DISK_HEALTH_EVENT, onOpenHealth);
+  }, []);
+
   const [drives, setDrives] = useState<StorageDriveInfo[]>([]);
   const [loadingDrives, setLoadingDrives] = useState(true);
 
@@ -745,51 +776,97 @@ export function StorageTab({ onNotify }: StorageTabProps) {
         <div className="space-y-1">
           <TabEyebrow tab="storage" />
           <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
-            Armazenamento & Limpeza Visual
+            Armazenamento & Saúde S.M.A.R.T.
           </h1>
           <p className="text-[13px] text-zinc-400">
-            Selecione um disco para mapear blocos proporcionais ao tamanho, explorar pastas com duplo clique e limpar arquivos pesados.
+            {section === "smart"
+              ? "Diagnóstico estilo CrystalDiskInfo: saúde em %, ciclos de energia, horas executadas, temperatura e sensores S.M.A.R.T. com alerta ou erro."
+              : "Selecione um disco para mapear blocos proporcionais ao tamanho, explorar pastas com duplo clique e limpar arquivos pesados."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {sessionFreedBytes > 0 && (
+          {section === "visual" && sessionFreedBytes > 0 && (
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-mono-code tabular-nums">
               <Sparkles className="w-3.5 h-3.5" />
               Liberado: +{formatBytes(sessionFreedBytes)}
             </div>
           )}
 
-          <button
-            onClick={handleEmptyRecycleBin}
-            disabled={emptyingBin}
-            className="btn-mono-secondary flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
-            title="Esvaziar a Lixeira do Windows"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            {emptyingBin ? "Esvaziando..." : "Esvaziar Lixeira"}
-          </button>
+          {section === "visual" && (
+            <>
+              <button
+                onClick={handleEmptyRecycleBin}
+                disabled={emptyingBin}
+                className="btn-mono-secondary flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
+                title="Esvaziar a Lixeira do Windows"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {emptyingBin ? "Esvaziando..." : "Esvaziar Lixeira"}
+              </button>
 
-          <button
-            onClick={handlePickCustomFolder}
-            disabled={scanning}
-            className="btn-mono-secondary flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
-          >
-            <FolderSearch className="w-3.5 h-3.5" />
-            Analisar Pasta...
-          </button>
+              <button
+                onClick={handlePickCustomFolder}
+                disabled={scanning}
+                className="btn-mono-secondary flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
+              >
+                <FolderSearch className="w-3.5 h-3.5" />
+                Analisar Pasta...
+              </button>
 
-          <button
-            onClick={refreshDrives}
-            disabled={loadingDrives}
-            className="btn-mono-secondary flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingDrives ? "animate-spin" : ""}`} />
-            Discos
-          </button>
+              <button
+                onClick={refreshDrives}
+                disabled={loadingDrives}
+                className="btn-mono-secondary flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingDrives ? "animate-spin" : ""}`} />
+                Discos
+              </button>
+            </>
+          )}
         </div>
       </div>
 
+      {/* Mode Switcher: Visual Cleanup vs S.M.A.R.T. Disk Health (CrystalDiskInfo) */}
+      <div
+        role="tablist"
+        aria-label="Modo da aba Armazenamento"
+        className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-[#0A0A0C] border border-white/[0.08] p-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "visual"}
+          onClick={() => setSection("visual")}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+            section === "visual"
+              ? "bg-white text-black font-semibold shadow-sm"
+              : "text-zinc-400 hover:text-white"
+          }`}
+        >
+          <HardDrive className="w-3.5 h-3.5" />
+          Mapa Visual & Limpeza
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "smart"}
+          onClick={() => setSection("smart")}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+            section === "smart"
+              ? "bg-white text-black font-semibold shadow-sm"
+              : "text-zinc-400 hover:text-white"
+          }`}
+        >
+          <HeartPulse className="w-3.5 h-3.5" />
+          Saúde S.M.A.R.T. (CrystalDisk)
+        </button>
+      </div>
+
+      {section === "smart" ? (
+        <DiskHealthPanel onNotify={onNotify} />
+      ) : (
+        <>
       {/* Limpeza Rápida: caches conhecidos + pastas mais pesadas */}
       <QuickCleanupPanel
         onNotify={onNotify}
@@ -1941,6 +2018,8 @@ export function StorageTab({ onNotify }: StorageTabProps) {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

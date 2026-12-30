@@ -31,6 +31,7 @@ interface MetricInspectorPanelProps {
   hardware: HardwareInfo | null;
   onClose: () => void;
   onSwitchKind?: (kind: MetricKind) => void;
+  onOpenDiskHealth?: () => void;
   /** Render inside an existing SpotlightCard (TweaksTab) vs standalone SpotlightCard (OverviewTab). */
   embedded?: boolean;
 }
@@ -181,6 +182,7 @@ export function MetricInspectorPanel({
   hardware,
   onClose,
   onSwitchKind,
+  onOpenDiskHealth,
   embedded = false,
 }: MetricInspectorPanelProps) {
   const { latest, history, paused, togglePaused, windowSecs, setWindowSecs, clearHistory } =
@@ -1320,103 +1322,148 @@ export function MetricInspectorPanel({
           </div>
 
           {hardware && hardware.disks.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {hardware.disks.map((d) => {
-                const usedGb = Math.max(0, d.totalGb - d.freeGb);
-                const usedPct = d.totalGb > 0 ? Math.round((usedGb / d.totalGb) * 100) : 0;
-                const health = translateHealth(d.healthStatus);
-                return (
-                  <div
-                    key={d.drive}
-                    className="rounded-xl bg-[#060608] border border-white/[0.07] p-3.5 space-y-2.5"
+            <div className="space-y-3">
+              {onOpenDiskHealth && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/[0.03] border border-white/[0.08] px-3.5 py-2.5">
+                  <div className="flex items-center gap-2 text-xs text-zinc-300">
+                    <HeartPulse className="w-4 h-4 text-sky-300 shrink-0" />
+                    <span>
+                      Inspecione todos os sensores S.M.A.R.T., ciclos, horas executadas, saúde % e alertas estilo CrystalDiskInfo.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenDiskHealth}
+                    className="btn-mono-primary px-3 py-1.5 rounded-lg text-[11px] shrink-0 cursor-pointer"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold font-mono-code text-white">
-                            {d.drive}
+                    Abrir S.M.A.R.T. completo
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {hardware.disks.map((d) => {
+                  const usedGb = Math.max(0, d.totalGb - d.freeGb);
+                  const usedPct = d.totalGb > 0 ? Math.round((usedGb / d.totalGb) * 100) : 0;
+                  const health = translateHealth(d.healthStatus);
+                  const sensorIssues = (d.badSensorCount ?? 0) + (d.cautionSensorCount ?? 0);
+                  const hasBad = (d.badSensorCount ?? 0) > 0;
+                  const healthDisplayPct =
+                    d.healthPercent != null
+                      ? d.healthPercent
+                      : d.wearPercent != null
+                        ? Math.max(0, 100 - d.wearPercent)
+                        : null;
+                  return (
+                    <div
+                      key={d.drive}
+                      className="rounded-xl bg-[#060608] border border-white/[0.07] p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-semibold font-mono-code text-white">
+                              {d.drive}
+                            </span>
+                            <span className="text-xs text-zinc-400 truncate">{d.label}</span>
+                            {d.busType && (
+                              <span className="px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.12] text-[9.5px] font-mono-code text-zinc-200">
+                                {d.busType}
+                              </span>
+                            )}
+                            {d.mediaType && (
+                              <span className="px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] text-[9.5px] font-mono-code text-zinc-400">
+                                {d.mediaType}
+                              </span>
+                            )}
+                          </div>
+                          {d.model && (
+                            <div className="text-[11px] font-mono-code text-zinc-500 mt-0.5 truncate" title={d.model}>
+                              {d.model}
+                              {d.fileSystem ? ` · ${d.fileSystem}` : ""}
+                              {d.partitionStyle ? ` · ${d.partitionStyle}` : ""}
+                            </div>
+                          )}
+                        </div>
+
+                        {(d.healthStatus || healthDisplayPct != null) && (
+                          <span
+                            className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono-code border tabular-nums ${
+                              hasBad
+                                ? "bg-rose-500/15 text-rose-300 border-rose-400/35"
+                                : health.healthy && sensorIssues === 0
+                                  ? "bg-emerald-500/10 text-emerald-300 border-emerald-400/25"
+                                  : "bg-amber-500/10 text-amber-300 border-amber-400/30"
+                            }`}
+                          >
+                            {health.healthy && sensorIssues === 0 ? (
+                              <ShieldCheck className="w-3 h-3" />
+                            ) : (
+                              <HeartPulse className="w-3 h-3" />
+                            )}
+                            {health.label}
+                            {healthDisplayPct != null ? ` · ${healthDisplayPct}%` : ""}
                           </span>
-                          <span className="text-xs text-zinc-400 truncate">{d.label}</span>
-                          {d.busType && (
-                            <span className="px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.12] text-[9.5px] font-mono-code text-zinc-200">
-                              {d.busType}
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              usedPct >= 90 ? "bg-amber-300" : "bg-white/90"
+                            }`}
+                            style={{ width: `${Math.min(100, usedPct)}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-400 tabular-nums">
+                          <span>
+                            Usado: <strong className="text-zinc-200">{usedGb.toFixed(1)} GB</strong> ({usedPct}%)
+                          </span>
+                          <span>
+                            Livre: <strong className="text-white">{d.freeGb.toFixed(1)}</strong> / {d.totalGb.toFixed(1)} GB
+                          </span>
+                        </div>
+                      </div>
+
+                      {(d.temperatureC != null ||
+                        d.powerOnHours != null ||
+                        d.powerOnCount != null ||
+                        healthDisplayPct != null ||
+                        sensorIssues > 0) && (
+                        <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-x-4 gap-y-1 text-[10.5px] font-mono-code text-zinc-400 tabular-nums">
+                          {healthDisplayPct != null && (
+                            <span>
+                              Saúde: <strong className="text-zinc-200">{healthDisplayPct}%</strong>
                             </span>
                           )}
-                          {d.mediaType && (
-                            <span className="px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] text-[9.5px] font-mono-code text-zinc-400">
-                              {d.mediaType}
+                          {d.powerOnCount != null && (
+                            <span>
+                              Ciclos: <strong className="text-zinc-200">{d.powerOnCount.toLocaleString("pt-BR")}</strong>
+                            </span>
+                          )}
+                          {d.powerOnHours != null && (
+                            <span>
+                              Horas: <strong className="text-zinc-200">{fmtHours(d.powerOnHours)}</strong>
+                            </span>
+                          )}
+                          {d.temperatureC != null && (
+                            <span className="inline-flex items-center gap-1">
+                              <Flame className="w-3 h-3 text-amber-300/80" />
+                              Temp: <strong className="text-zinc-200">{d.temperatureC}°C</strong>
+                            </span>
+                          )}
+                          {sensorIssues > 0 && (
+                            <span className={hasBad ? "text-rose-300 font-semibold" : "text-amber-300 font-semibold"}>
+                              {sensorIssues} sensor{sensorIssues > 1 ? "es" : ""} com alerta
                             </span>
                           )}
                         </div>
-                        {d.model && (
-                          <div className="text-[11px] font-mono-code text-zinc-500 mt-0.5 truncate" title={d.model}>
-                            {d.model}
-                            {d.fileSystem ? ` · ${d.fileSystem}` : ""}
-                            {d.partitionStyle ? ` · ${d.partitionStyle}` : ""}
-                          </div>
-                        )}
-                      </div>
-
-                      {d.healthStatus && (
-                        <span
-                          className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono-code border ${
-                            health.healthy
-                              ? "bg-emerald-500/10 text-emerald-300 border-emerald-400/25"
-                              : "bg-amber-500/10 text-amber-300 border-amber-400/30"
-                          }`}
-                        >
-                          {health.healthy ? (
-                            <ShieldCheck className="w-3 h-3" />
-                          ) : (
-                            <HeartPulse className="w-3 h-3" />
-                          )}
-                          {health.label}
-                        </span>
                       )}
                     </div>
-
-                    <div className="space-y-1.5">
-                      <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${
-                            usedPct >= 90 ? "bg-amber-300" : "bg-white/90"
-                          }`}
-                          style={{ width: `${Math.min(100, usedPct)}%` }}
-                        />
-                      </div>
-                      <div className="flex items-center justify-between text-[11px] font-mono-code text-zinc-400 tabular-nums">
-                        <span>
-                          Usado: <strong className="text-zinc-200">{usedGb.toFixed(1)} GB</strong> ({usedPct}%)
-                        </span>
-                        <span>
-                          Livre: <strong className="text-white">{d.freeGb.toFixed(1)}</strong> / {d.totalGb.toFixed(1)} GB
-                        </span>
-                      </div>
-                    </div>
-
-                    {(d.temperatureC != null || d.powerOnHours != null || d.wearPercent != null) && (
-                      <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-x-4 gap-y-1 text-[10.5px] font-mono-code text-zinc-400 tabular-nums">
-                        {d.temperatureC != null && (
-                          <span className="inline-flex items-center gap-1">
-                            <Flame className="w-3 h-3 text-amber-300/80" />
-                            Temp: <strong className="text-zinc-200">{d.temperatureC}°C</strong>
-                          </span>
-                        )}
-                        {d.powerOnHours != null && (
-                          <span>
-                            Ligado: <strong className="text-zinc-200">{fmtHours(d.powerOnHours)}</strong>
-                          </span>
-                        )}
-                        {d.wearPercent != null && (
-                          <span>
-                            Desgaste: <strong className="text-zinc-200">{d.wearPercent}%</strong>
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

@@ -29,6 +29,7 @@ interface OverviewTabProps {
   onInstallApp: (item: AppItem) => void;
   onRunPreset: (presetId: "essential" | "gamer" | "dev") => void;
   onOpenPostFormat?: () => void;
+  onOpenDiskHealth?: () => void;
   installedIds: Set<string>;
   isBusy: boolean;
 }
@@ -47,6 +48,7 @@ export function OverviewTab({
   onInstallApp,
   onRunPreset,
   onOpenPostFormat,
+  onOpenDiskHealth,
   installedIds,
   isBusy,
 }: OverviewTabProps) {
@@ -360,6 +362,19 @@ export function OverviewTab({
                         {d.busType && (
                           <span className="text-[9px] text-zinc-500">{d.busType}</span>
                         )}
+                        {d.healthPercent != null && (
+                          <span
+                            className={`text-[9px] ${
+                              (d.badSensorCount ?? 0) > 0
+                                ? "text-rose-300"
+                                : (d.cautionSensorCount ?? 0) > 0 || d.healthPercent <= 20
+                                  ? "text-amber-300"
+                                  : "text-sky-300"
+                            }`}
+                          >
+                            {d.healthPercent}%
+                          </span>
+                        )}
                       </span>
                       <span className="text-zinc-500">
                         {d.freeGb} / {d.totalGb} GB
@@ -400,6 +415,7 @@ export function OverviewTab({
           hardware={hardware}
           onClose={() => setSelectedMetric(null)}
           onSwitchKind={(next) => setSelectedMetric(next)}
+          onOpenDiskHealth={onOpenDiskHealth}
         />
       )}
 

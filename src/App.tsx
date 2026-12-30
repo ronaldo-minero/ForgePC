@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Gamepad2,
   HardDrive,
+  HeartPulse,
   MemoryStick,
   RefreshCw,
   Settings,
@@ -28,7 +29,7 @@ import { PostFormatTab } from "./components/PostFormatTab";
 import { SettingsTab } from "./components/SettingsTab";
 import { Sidebar } from "./components/Sidebar";
 import { SkillsTab } from "./components/SkillsTab";
-import { StorageTab } from "./components/StorageTab";
+import { OPEN_DISK_HEALTH_EVENT, StorageTab } from "./components/StorageTab";
 import { TitleBar } from "./components/TitleBar";
 import { TweaksTab } from "./components/TweaksTab";
 import { UpdaterTab } from "./components/UpdaterTab";
@@ -96,7 +97,7 @@ interface ToastMessage {
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
   const [windowsUsername, setWindowsUsername] = useState<string>("");
-  const [appVersion, setAppVersion] = useState<string>("v1.9.0");
+  const [appVersion, setAppVersion] = useState<string>("v1.10.0");
   const [selfUpdateInfo, setSelfUpdateInfo] = useState<SelfUpdateInfo | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -695,6 +696,19 @@ export default function App() {
     }));
     const actions: PaletteCommand[] = [
       {
+        id: "act-disk-health",
+        group: "Ações",
+        label: "Saúde dos Discos (S.M.A.R.T. / CrystalDisk)",
+        hint: "Ver saúde em %, ciclos de energia, horas executadas, temperatura e sensores com erro",
+        keywords: "smart crystaldisk saude disco ssd hd nvme sata ciclos horas temperatura sensores erro alerta bad sectors",
+        icon: HeartPulse,
+        run: () => {
+          sessionStorage.setItem(OPEN_DISK_HEALTH_EVENT, "1");
+          selectTab("storage");
+          window.dispatchEvent(new Event(OPEN_DISK_HEALTH_EVENT));
+        },
+      },
+      {
         id: "act-medal",
         group: "Ações",
         label: "Configurar Medal.tv",
@@ -856,6 +870,11 @@ export default function App() {
               onInstallApp={handleInstallSingleApp}
               onRunPreset={handleRunPreset}
               onOpenPostFormat={() => selectTab("postformat")}
+              onOpenDiskHealth={() => {
+                sessionStorage.setItem(OPEN_DISK_HEALTH_EVENT, "1");
+                selectTab("storage");
+                window.dispatchEvent(new Event(OPEN_DISK_HEALTH_EVENT));
+              }}
               installedIds={installedIds}
               isBusy={isBusy}
             />

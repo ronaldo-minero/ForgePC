@@ -25,6 +25,72 @@ export interface DiskInfo {
   temperatureC?: number | null;
   wearPercent?: number | null;
   powerOnHours?: number | null;
+  powerOnCount?: number | null;
+  healthPercent?: number | null;
+  cautionSensorCount?: number | null;
+  badSensorCount?: number | null;
+}
+
+export type SmartStatus = "good" | "caution" | "bad" | "unknown";
+
+export interface SmartAttribute {
+  id: string;
+  name: string;
+  current?: number | null;
+  worst?: number | null;
+  threshold?: number | null;
+  rawValue: number;
+  rawHex: string;
+  displayValue: string;
+  status: SmartStatus | string;
+  issueReason?: string | null;
+  isCritical: boolean;
+}
+
+export interface DiskSmartReport {
+  deviceIndex: number;
+  devicePath: string;
+  driveLetters: string[];
+  model: string;
+  serialNumber?: string | null;
+  firmware?: string | null;
+  mediaType: string;
+  busType: string;
+  interfaceLabel: string;
+  sizeBytes: number;
+  sizeGb: number;
+  rotationRateRpm?: number | null;
+  healthStatus: SmartStatus | string;
+  healthLabel: string;
+  healthPercent?: number | null;
+  temperatureC?: number | null;
+  tempStatus: SmartStatus | string;
+  powerOnCount?: number | null;
+  startStopCount?: number | null;
+  powerOnHours?: number | null;
+  totalHostReadsGb?: number | null;
+  totalHostWritesGb?: number | null;
+  unsafeShutdowns?: number | null;
+  availableSparePercent?: number | null;
+  availableSpareThreshold?: number | null;
+  percentageUsed?: number | null;
+  mediaErrors?: number | null;
+  features: string[];
+  attributes: SmartAttribute[];
+  cautionCount: number;
+  badCount: number;
+  alerts: string[];
+  smartSource: string;
+  requiresAdminForSmart: boolean;
+  smartNote?: string | null;
+}
+
+export interface DiskHealthScanResult {
+  disks: DiskSmartReport[];
+  isAdmin: boolean;
+  scannedAt: string;
+  totalCautionSensors: number;
+  totalBadSensors: number;
 }
 
 export interface GpuInfo {

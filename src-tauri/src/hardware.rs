@@ -586,11 +586,38 @@ $maxRamGb = if ($ramArr -and $ramArr.MaxCapacityEx) { [int][math]::Round($ramArr
         }
     }
 
+    let smart_quick = crate::disk_health::quick_smart_by_drive_letter();
+
     let mut disks = Vec::new();
     if let Some(arr) = data["disks"].as_array() {
         for d in arr {
+            let drive = d["drive"].as_str().unwrap_or("C:").to_string();
+            let sm = smart_quick.get(&drive);
+            let temp_ps = d["temperatureC"]
+                .as_i64()
+                .filter(|&v| v > 0 && v < 120)
+                .map(|v| v as i32);
+            let wear_ps = d["wearPercent"].as_u64().map(|v| v as u32);
+            let hours_ps = d["powerOnHours"].as_u64().filter(|&v| v > 0);
+
+            let health_percent = sm
+                .and_then(|s| s.health_percent)
+                .or_else(|| wear_ps.map(|w| 100u8.saturating_sub(w.min(100) as u8)));
+            let wear_percent = wear_ps.or_else(|| health_percent.map(|h| 100u32.saturating_sub(h as u32)));
+            let power_on_count = sm.and_then(|s| s.power_on_count);
+            let power_on_hours = sm.and_then(|s| s.power_on_hours).or(hours_ps);
+            let temperature_c = sm.and_then(|s| s.temperature_c).or(temp_ps);
+            let caution_sensor_count = sm.map(|s| s.caution_count);
+            let bad_sensor_count = sm.map(|s| s.bad_count);
+            let ps_health = clean_opt_str(&d["healthStatus"]);
+            let health_status = match sm.map(|s| s.health_status.as_str()) {
+                Some("bad") => Some("Unhealthy".to_string()),
+                Some("caution") => Some("Warning".to_string()),
+                _ => ps_health,
+            };
+
             disks.push(DiskInfo {
-                drive: d["drive"].as_str().unwrap_or("C:").to_string(),
+                drive,
                 label: d["label"].as_str().unwrap_or("Disco Local").to_string(),
                 total_gb: d["totalGb"].as_f64().unwrap_or(0.0),
                 free_gb: d["freeGb"].as_f64().unwrap_or(0.0),
@@ -598,11 +625,15 @@ $maxRamGb = if ($ramArr -and $ramArr.MaxCapacityEx) { [int][math]::Round($ramArr
                 model: clean_opt_str(&d["model"]),
                 media_type: clean_opt_str(&d["mediaType"]),
                 bus_type: clean_opt_str(&d["busType"]),
-                health_status: clean_opt_str(&d["healthStatus"]),
+                health_status,
                 partition_style: clean_opt_str(&d["partitionStyle"]),
-                temperature_c: d["temperatureC"].as_i64().filter(|&v| v > 0 && v < 120).map(|v| v as i32),
-                wear_percent: d["wearPercent"].as_u64().map(|v| v as u32),
-                power_on_hours: d["powerOnHours"].as_u64().filter(|&v| v > 0),
+                temperature_c,
+                wear_percent,
+                power_on_hours,
+                power_on_count,
+                health_percent,
+                caution_sensor_count,
+                bad_sensor_count,
             });
         }
     }
