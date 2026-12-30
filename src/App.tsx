@@ -34,6 +34,7 @@ import { TweaksTab } from "./components/TweaksTab";
 import { UpdaterTab } from "./components/UpdaterTab";
 import { VerifiedOptimizationsTab } from "./components/VerifiedOptimizationsTab";
 import { DEFAULT_PROFILE } from "./data/defaultProfile";
+import { mergeProfileWithDefaults } from "./lib/profileMerge";
 import { TAB_META, isTabId, normalizeTabOrder } from "./data/navigation";
 import { TabOrderContext } from "./components/TabEyebrow";
 import {
@@ -387,14 +388,17 @@ export default function App() {
         const raw = await loadProfileJson();
         if (raw) {
           const parsed = JSON.parse(raw) as UserProfile;
-          if (
-            parsed &&
-            parsed.version >= DEFAULT_PROFILE.version &&
-            Array.isArray(parsed.apps) &&
-            Array.isArray(parsed.games)
-          ) {
-            // Perfis salvos antes do preset padrão do Medal existir também ganham o preset
-            setProfile({ ...parsed, medalPreset: parsed.medalPreset ?? DEFAULT_PROFILE.medalPreset });
+          if (parsed && Array.isArray(parsed.apps) && Array.isArray(parsed.games)) {
+            // Mescla com o catálogo embutido: correções novas chegam mesmo restaurando um
+            // profile.json antigo, sem perder tweaks, arquivos capturados e apps próprios.
+            const merged = mergeProfileWithDefaults(
+              { ...parsed, customFiles: Array.isArray(parsed.customFiles) ? parsed.customFiles : [] },
+              DEFAULT_PROFILE
+            );
+            setProfile(merged);
+            if (merged.version !== parsed.version) {
+              await saveProfileJson(JSON.stringify(merged, null, 2));
+            }
           } else {
             // Upgrade old v1 starter profile cleanly to personalized v2 catalog
             await saveProfileJson(JSON.stringify(DEFAULT_PROFILE, null, 2));

@@ -13,6 +13,7 @@ mod mouse_battery;
 mod optimizer;
 mod perf_monitor;
 mod plugins_manager;
+mod winget;
 mod quick_cleanup;
 mod self_updater;
 mod start_menu;
@@ -31,7 +32,8 @@ use models::{
     MedalStatus, MonitorDisplayInfo, PeripheralBatteries, PortablePaths, QuickModeResult,
     RamCleanResult, ReShadeConfig, ReShadeStatus, SelfUpdateInfo, StartupItem, StorageDeleteResult,
     StorageDriveInfo, StorageSubtreeResponse, TaskResult, UserProfile, ValorantDisplayStatus,
-    VerifiedBatchItemResult, VerifiedIniTarget, VerifiedOptimizationsStatus, WingetUpgradeItem,
+    VerifiedBatchItemResult, VerifiedIniTarget, VerifiedOptimizationsStatus, WingetStatus,
+    WingetUpgradeItem,
 };
 use std::fs;
 use tauri::AppHandle;
@@ -176,6 +178,20 @@ fn open_folder(path: String, create_if_missing: Option<bool>) -> Result<String, 
 #[tauri::command]
 fn check_path_exists(path: String) -> bool {
     system_ops::expand_windows_path(&path).exists()
+}
+
+#[tauri::command]
+async fn get_winget_status() -> WingetStatus {
+    tokio::task::spawn_blocking(winget::winget_status)
+        .await
+        .unwrap_or(WingetStatus { available: false, version: None, message: "Erro interno".into() })
+}
+
+#[tauri::command]
+async fn repair_winget(app: AppHandle) -> TaskResult {
+    tokio::task::spawn_blocking(move || winget::repair_winget(&app))
+        .await
+        .unwrap_or_else(|e| TaskResult { ok: false, message: e.to_string(), detail: None })
 }
 
 #[tauri::command]
@@ -1051,6 +1067,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            get_winget_status,
+            repair_winget,
             get_fivem_plugin_status,
             install_fivem_plugin,
             import_fivem_plugin_file,

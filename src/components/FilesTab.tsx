@@ -141,7 +141,7 @@ export function FilesTab({
             <div className="space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  {item.actionType === "write_file" && (
+                  {(item.actionType === "write_file" || item.actionType === "merge_ini") && (
                     <FileCode2 className="w-4 h-4 text-zinc-400 shrink-0" />
                   )}
                   {item.actionType === "github_zip" && (
@@ -193,7 +193,7 @@ export function FilesTab({
                   <FolderSearch className="w-3.5 h-3.5" />
                   Pasta
                 </button>
-                {item.actionType === "write_file" && item.fileName && (
+                {(item.actionType === "write_file" || item.actionType === "merge_ini") && item.fileName && (
                   <button
                     onClick={() => handleCaptureFromPc(item)}
                     title="Lê o arquivo atual do seu PC e atualiza o backup salvo no ForgePC"
@@ -210,7 +210,7 @@ export function FilesTab({
                 className="btn-mono-primary flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs cursor-pointer disabled:opacity-40"
               >
                 <Play className="w-3 h-3 fill-current" />
-                {item.actionType === "write_file" ? "Aplicar" : "Baixar & Extrair"}
+                {item.actionType === "write_file" || item.actionType === "merge_ini" ? "Aplicar" : "Baixar & Extrair"}
               </button>
             </div>
           </SpotlightCard>

@@ -146,6 +146,12 @@ pub struct AppItem {
     pub target_dir: Option<String>,
     pub tags: Vec<String>,
     pub hardware_match: Option<String>, // e.g. "NVIDIA", "AMD_GPU", "AMD_CPU", "INTEL_CPU", "LOGITECH", "RAZER"
+    /// Fonte do winget: "winget" (padrão) ou "msstore" (apps da Microsoft Store, ex.: WhatsApp)
+    #[serde(default)]
+    pub winget_source: Option<String>,
+    /// Argumentos repassados ao instalador via `winget --override` (ex.: workloads do VS Build Tools)
+    #[serde(default)]
+    pub winget_override: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -212,7 +218,7 @@ pub struct CustomFileTask {
     pub name: String,
     pub category: String, // "Dotfiles" | "Ferramentas Portáteis" | "Fontes & Visual" | "Scripts"
     pub description: String,
-    pub action_type: String, // "github_zip" | "direct_zip" | "direct_file" | "write_file"
+    pub action_type: String, // "github_zip" | "direct_zip" | "direct_file" | "write_file" | "merge_ini"
     pub github_repo: Option<String>,
     pub asset_pattern: Option<String>,
     pub url: Option<String>,
@@ -997,3 +1003,10 @@ pub struct VerifiedBatchItemResult {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WingetStatus {
+    pub available: bool,
+    pub version: Option<String>,
+    pub message: String,
+}

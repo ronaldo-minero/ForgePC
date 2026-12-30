@@ -54,6 +54,7 @@ import type {
   VerifiedIniTarget,
   VerifiedIniTargetStatus,
   VerifiedOptimizationsStatus,
+  WingetStatus,
   WingetUpgradeItem,
 } from "../types";
 
@@ -393,6 +394,16 @@ export async function checkPathExists(path: string): Promise<boolean> {
 export async function checkInstalledWinget(): Promise<string[]> {
   if (!isTauriEnv()) return ["valve.steam", "discord.discord", "microsoft.visualstudiocode"];
   return invoke<string[]>("check_installed_winget");
+}
+
+export async function getWingetStatus(): Promise<WingetStatus> {
+  if (!isTauriEnv()) return { available: true, version: "v1.12.0", message: "[Preview] winget disponível" };
+  return invoke<WingetStatus>("get_winget_status");
+}
+
+export async function repairWinget(): Promise<TaskResult> {
+  if (!isTauriEnv()) return { ok: true, message: "[Preview] winget reparado." };
+  return invoke<TaskResult>("repair_winget");
 }
 
 export async function installApp(

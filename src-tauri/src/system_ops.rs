@@ -247,13 +247,13 @@ fn sanitize_folder_name(name: &str) -> String {
 }
 
 fn is_winget_already_installed(code: i32) -> bool {
-    // 0x8A15002B (UPDATE_NOT_APPLICABLE) | 0x8A15002C (PACKAGE_ALREADY_INSTALLED)
-    matches!(code, -1978335189 | -1978335188)
+    // 0x8A15002B (UPDATE_NOT_APPLICABLE) | 0x8A150061 (PACKAGE_ALREADY_INSTALLED) — conferido com `winget error`
+    matches!(code, -1978335189 | -1978335135)
 }
 
 fn is_winget_reboot_required(code: i32) -> bool {
-    // 0x8A150061 (INSTALL_REBOOT_REQUIRED_FOR_INSTALL)
-    code == -1978335135
+    // 0x8A150109 (INSTALL_REBOOT_REQUIRED_TO_FINISH) | 0x8A15010B (INSTALL_REBOOT_INITIATED) | 3010 (MSI)
+    matches!(code, -1978334967 | -1978334965 | 3010)
 }
 
 fn is_winget_location_unsupported(code: i32, output: &str) -> bool {
@@ -473,20 +473,36 @@ pub async fn install_app_item(
                 };
             };
 
-            let base_args: Vec<&str> = vec![
+            let winget_source = item
+                .winget_source
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("winget");
+            let mut base_args: Vec<&str> = vec![
                 "install",
                 "--id",
                 id,
                 "--exact",
                 "--source",
-                "winget",
+                winget_source,
                 "--accept-package-agreements",
                 "--accept-source-agreements",
                 "--silent",
             ];
+            let override_args = item
+                .winget_override
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if let Some(ov) = override_args {
+                base_args.push("--override");
+                base_args.push(ov);
+            }
 
             let mut used_custom_dir: Option<String> = None;
-            let res = if let Some(ref root) = custom_root {
+            // --override substitui todos os switches do instalador, então --location seria ignorado
+            let res = if let Some(root) = custom_root.as_ref().filter(|_| override_args.is_none()) {
                 let target_dir = root.join(sanitize_folder_name(&item.name));
                 let target_str = target_dir.to_string_lossy().to_string();
                 emit_log(
@@ -577,8 +593,17 @@ pub async fn install_app_item(
                     }
                 }
                 Err(e) => {
-                    emit_log(app, "error", source, &e);
-                    TaskResult { ok: false, message: e, detail: None }
+                    let status = crate::winget::winget_status();
+                    let msg = if status.available {
+                        e
+                    } else {
+                        format!(
+                            "winget não está disponível neste Windows ({}). Use \"Reparar winget\" no passo Apps do assistente Pós-Formatação ou atualize o \"Instalador de Aplicativo\" na Microsoft Store.",
+                            status.message
+                        )
+                    };
+                    emit_log(app, "error", source, &msg);
+                    TaskResult { ok: false, message: msg, detail: Some("winget_missing".into()) }
                 }
             }
         }
@@ -743,6 +768,57 @@ pub async fn apply_game_mod_action(
     let target_dir = resolve_game_target(base_game_dir, &action.relative_target_path);
 
     match action.action_type.as_str() {
+        "merge_ini" => {
+            let file_name = action.file_name.as_deref().unwrap_or("config.ini");
+            let patch = action.file_content.as_deref().unwrap_or("");
+            if let Err(e) = fs::create_dir_all(&target_dir) {
+                emit_log(app, "error", &source, format!("Erro ao criar pasta: {}", e));
+                return TaskResult { ok: false, message: e.to_string(), detail: None };
+            }
+            let full_path = target_dir.join(file_name);
+            // Só trata como arquivo novo se ele realmente não existir; qualquer outro erro aborta
+            // para nunca sobrescrever um .gitconfig que não conseguimos ler.
+            let raw = match fs::read(&full_path) {
+                Ok(b) => b,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                Err(e) => {
+                    let msg = format!("Não consegui ler {} ({}); nada foi alterado.", full_path.display(), e);
+                    emit_log(app, "error", &source, &msg);
+                    return TaskResult { ok: false, message: msg, detail: None };
+                }
+            };
+            if !raw.is_empty() {
+                let bak = target_dir.join(format!("{}.forgepc.bak", file_name));
+                if !bak.exists() {
+                    if let Err(e) = fs::write(&bak, &raw) {
+                        let msg = format!("Não consegui criar o backup {} ({}); nada foi alterado.", bak.display(), e);
+                        emit_log(app, "error", &source, &msg);
+                        return TaskResult { ok: false, message: msg, detail: None };
+                    }
+                }
+            }
+            let existing = String::from_utf8_lossy(&raw).to_string();
+            let merged = merge_ini_text(&existing, patch);
+            match fs::write(&full_path, merged) {
+                Ok(_) => {
+                    let msg = if existing.is_empty() {
+                        format!("'{}' criado em {}", file_name, target_dir.display())
+                    } else {
+                        format!(
+                            "'{}' atualizado em {} (chaves existentes preservadas)",
+                            file_name,
+                            target_dir.display()
+                        )
+                    };
+                    emit_log(app, "success", &source, &msg);
+                    TaskResult { ok: true, message: msg, detail: Some(full_path.to_string_lossy().to_string()) }
+                }
+                Err(e) => {
+                    emit_log(app, "error", &source, format!("Erro ao gravar arquivo: {}", e));
+                    TaskResult { ok: false, message: e.to_string(), detail: None }
+                }
+            }
+        }
         "write_file" => {
             let file_name = action.file_name.as_deref().unwrap_or("config.cfg");
             let content = action.file_content.as_deref().unwrap_or("");
@@ -879,13 +955,14 @@ pub async fn apply_custom_file_task(app: &AppHandle, task: &CustomFileTask) -> T
 }
 
 pub fn check_installed_winget_ids() -> Result<Vec<String>, String> {
-    let output = Command::new("winget")
+    // Num Windows recém-formatado o winget pode ainda não existir: nesse caso seguimos só com
+    // registro + arquivos, em vez de marcar tudo como "não instalado".
+    let text = Command::new("winget")
         .args(["list", "--accept-source-agreements"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("Falha ao executar winget list: {}", e))?;
-
-    let text = String::from_utf8_lossy(&output.stdout);
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
     let mut ids = Vec::new();
 
     for line in text.lines() {
@@ -926,7 +1003,22 @@ Get-ItemProperty $paths -ErrorAction SilentlyContinue |
             ("node.js", "openjs.nodejs.lts"),
             ("xampp", "apachefriends.xampp.8.2"),
             ("roblox studio", "roblox.robloxstudio"),
-            ("stremio", "stremio.stremio"),
+            ("stremio", "stremio"),
+            ("curseforge", "curseforge"),
+            ("ubisoft connect", "ubisoft.connect"),
+            ("blender", "blenderfoundation.blender"),
+            ("python 3.12", "python.python.3.12"),
+            ("rustup", "rustlang.rustup"),
+            ("build tools do visual studio 2022", "microsoft.visualstudio.2022.buildtools"),
+            ("ferramentas de build do visual studio 2022", "microsoft.visualstudio.2022.buildtools"),
+            ("visual studio build tools 2022", "microsoft.visualstudio.2022.buildtools"),
+            ("windows desktop runtime - 8.", "microsoft.dotnet.desktopruntime.8"),
+            ("windows desktop runtime 10.", "microsoft.dotnet.desktopruntime.10"),
+            ("windows desktop runtime - 10.", "microsoft.dotnet.desktopruntime.10"),
+            ("bittorrent web", "bittorrent-web"),
+            ("melty", "melty"),
+            ("redragon", "redragon-k552"),
+            ("medal", "medal"),
             ("github desktop", "github.githubdesktop"),
             ("valorant", "valorant-riot"),
             ("riot client", "valorant-riot"),
@@ -947,10 +1039,11 @@ Get-ItemProperty $paths -ErrorAction SilentlyContinue |
 
     // Direct filesystem checks for portable/injected apps like Vencord, Discord, Node, XAMPP
     if let Some(roaming) = dirs::config_dir() {
-        if roaming.join("Vencord").join("dist").join("patcher.js").exists()
-            || roaming.join("Vencord").join("settings").join("settings.json").exists()
-        {
+        // Só o patcher prova que o Vencord foi injetado; o settings.json pode ter sido restaurado
+        // pelo addon antes da instalação e geraria falso positivo.
+        if roaming.join("Vencord").join("dist").join("patcher.js").exists() {
             ids.push("vendicated.vencord".into());
+            ids.push("vencord".into());
         }
     }
     if let Some(local) = dirs::data_local_dir() {
@@ -962,6 +1055,36 @@ Get-ItemProperty $paths -ErrorAction SilentlyContinue |
         }
         if local.join("Programs").join("antigravity").exists() {
             ids.push("google.antigravity".into());
+        }
+        if local.join("Programs").join("CurseForge Windows").exists() {
+            ids.push("curseforge".into());
+        }
+        if local.join("Programs").join("Stremio").exists() {
+            ids.push("stremio".into());
+        }
+        if local.join("Medal").join("Update.exe").exists() {
+            ids.push("medal".into());
+        }
+        // Apps MSIX/Store não aparecem no Uninstall nem como id com ponto no winget list
+        let packages = local.join("Packages");
+        if let Ok(entries) = fs::read_dir(&packages) {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                if name.starts_with("5319275a.whatsappdesktop_") {
+                    ids.push("whatsapp".into());
+                } else if name.starts_with("claude_") {
+                    ids.push("anthropic.claude".into());
+                } else if name.starts_with("elgato.wavelink_") {
+                    ids.push("elgato.wavelink".into());
+                } else if name.starts_with("microsoft.windowsterminal_") {
+                    ids.push("microsoft.windowsterminal".into());
+                }
+            }
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        if home.join(".cargo").join("bin").join("rustup.exe").exists() {
+            ids.push("rustlang.rustup".into());
         }
     }
     if Path::new(r"C:\Program Files\nodejs\node.exe").exists() {
@@ -1417,5 +1540,134 @@ pub fn apply_fivem_graphics_preset(
             emit_log(app, "error", source, &msg);
             TaskResult { ok: false, message: msg, detail: None }
         }
+    }
+}
+
+
+/// Mescla um INI/gitconfig: mantém seções e chaves existentes, sobrescreve só as chaves do patch
+/// e acrescenta seções/chaves novas. Comparação de seção e chave sem diferenciar maiúsculas.
+pub fn merge_ini_text(existing: &str, patch: &str) -> String {
+    fn parse(text: &str) -> Vec<(String, Vec<(String, String)>)> {
+        let mut out: Vec<(String, Vec<(String, String)>)> = Vec::new();
+        for raw in text.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+                continue;
+            }
+            if line.starts_with('[') && line.ends_with(']') {
+                out.push((line.to_string(), Vec::new()));
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=') {
+                if out.is_empty() {
+                    out.push((String::new(), Vec::new()));
+                }
+                out.last_mut().unwrap().1.push((k.trim().to_string(), v.trim().to_string()));
+            }
+        }
+        out
+    }
+
+    let norm = |s: &str| s.trim().to_lowercase();
+    let mut lines: Vec<String> = existing.lines().map(|l| l.trim_end().to_string()).collect();
+
+    for (section, entries) in parse(patch) {
+        // Localiza a seção existente
+        if section.is_empty() {
+            // Chaves fora de seção não existem em .gitconfig; ignoramos para não corromper o arquivo.
+            continue;
+        }
+        let sec_start = lines.iter().position(|l| norm(l) == norm(&section));
+        match sec_start {
+            None => {
+                if !section.is_empty() {
+                    lines.push(section.clone());
+                }
+                for (k, v) in entries {
+                    lines.push(format!("\t{} = {}", k, v));
+                }
+            }
+            Some(start) => {
+                for (k, v) in entries {
+                    // fim da seção = próxima linha que começa com '['
+                    let end = lines
+                        .iter()
+                        .enumerate()
+                        .skip(start + 1)
+                        .find(|(_, l)| l.trim_start().starts_with('['))
+                        .map(|(i, _)| i)
+                        .unwrap_or(lines.len());
+                    let existing_key = (start + 1..end).find(|&i| {
+                        lines[i]
+                            .split_once('=')
+                            .map(|(ek, _)| norm(ek) == norm(&k))
+                            .unwrap_or(false)
+                    });
+                    let new_line = format!("\t{} = {}", k, v);
+                    match existing_key {
+                        Some(i) => lines[i] = new_line,
+                        None => lines.insert(end, new_line),
+                    }
+                }
+            }
+        }
+    }
+
+    let mut out = lines.join("\n");
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod merge_ini_tests {
+    use super::merge_ini_text;
+
+    #[test]
+    fn preserves_existing_user_identity() {
+        let existing = "[user]\n\tname = ronaldo\n\temail = r@example.com\n";
+        let patch = "[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = true\n";
+        let out = merge_ini_text(existing, patch);
+        assert!(out.contains("name = ronaldo"));
+        assert!(out.contains("email = r@example.com"));
+        assert!(out.contains("[init]"));
+        assert!(out.contains("defaultBranch = main"));
+        assert!(out.contains("autocrlf = true"));
+    }
+
+    #[test]
+    fn overrides_only_patched_keys() {
+        let existing = "[core]\n\tautocrlf = false\n\teditor = code --wait\n[user]\n\tname = a\n";
+        let patch = "[core]\n\tautocrlf = true\n";
+        let out = merge_ini_text(existing, patch);
+        assert!(out.contains("autocrlf = true"));
+        assert!(!out.contains("autocrlf = false"));
+        assert!(out.contains("editor = code --wait"));
+        assert!(out.contains("name = a"));
+    }
+
+    #[test]
+    fn adds_key_inside_existing_section_before_next_section() {
+        let existing = "[user]\n\tname = a\n[core]\n\tautocrlf = true\n";
+        let patch = "[user]\n\temail = b@c.d\n";
+        let out = merge_ini_text(existing, patch);
+        let user_idx = out.find("[user]").unwrap();
+        let email_idx = out.find("email = b@c.d").unwrap();
+        let core_idx = out.find("[core]").unwrap();
+        assert!(user_idx < email_idx && email_idx < core_idx);
+    }
+
+    #[test]
+    fn creates_file_from_empty() {
+        let out = merge_ini_text("", "[init]\n\tdefaultBranch = main\n");
+        assert_eq!(out, "[init]\n\tdefaultBranch = main\n");
+    }
+
+    #[test]
+    fn section_match_is_case_insensitive() {
+        let out = merge_ini_text("[Core]\n\tAutoCRLF = false\n", "[core]\n\tautocrlf = true\n");
+        assert_eq!(out.matches("[").count(), 1);
+        assert!(out.contains("autocrlf = true"));
     }
 }

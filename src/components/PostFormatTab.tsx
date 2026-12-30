@@ -15,7 +15,6 @@ import {
   Gamepad2,
   Gauge,
   Globe,
-  HardDrive,
   Lock,
   Monitor,
   Palette,
@@ -48,6 +47,7 @@ import {
   createRestorePoint,
   getRonaldoKeybindsPreset,
   getTweaksState,
+  getWingetStatus,
   installAiSkill,
   installApp,
   listInstalledAiSkills,
@@ -56,6 +56,7 @@ import {
   openExternalUrl,
   pickFolder,
   relaunchAsAdmin,
+  repairWinget,
   runDnsBenchmark,
   runTweak,
   saveFivemKeybinds,
@@ -71,6 +72,7 @@ import type {
   MedalConfig,
   MonitorDisplayInfo,
   TweakDefinition,
+  WingetStatus,
 } from "../types";
 import { SpotlightCard } from "./SpotlightCard";
 import { TabEyebrow } from "./TabEyebrow";
@@ -108,6 +110,8 @@ interface PlannedAction {
   needsAdmin?: boolean;
   needsReboot?: boolean;
   alreadyDone?: boolean;
+  /** Depende do winget: a fila checa/repara o winget uma vez antes de rodar. */
+  needsWinget?: boolean;
   run: () => Promise<{ status: "ok" | "skip" | "warn" | "error"; detail: string }>;
 }
 
@@ -233,15 +237,33 @@ const NET_PRIVACY_TWEAK_IDS = [
 ] as const;
 
 const PRESET_APP_IDS = {
-  essential: ["brave", "discord", "vencord", "winrar", "google-drive", "spotify", "vcredist"],
-  gamer: ["steam", "epic", "fivem", "rockstar", "ea-app", "curseforge", "medal", "discord", "vencord", "vcredist"],
+  essential: ["brave", "discord", "vencord", "whatsapp", "winrar", "google-drive", "spotify", "vcredist", "vcredist-x86"],
+  gamer: [
+    "steam",
+    "epic",
+    "fivem",
+    "rockstar",
+    "ea-app",
+    "ubisoft-connect",
+    "curseforge",
+    "medal",
+    "discord",
+    "vencord",
+    "vcredist",
+    "vcredist-x86",
+    "dotnet-desktop-8",
+  ],
   dev: [
     "antigravity",
     "vscode",
+    "claude",
     "git",
     "github-desktop",
     "github-cli",
     "nodejs",
+    "python",
+    "rustup",
+    "vs-buildtools",
     "windows-terminal",
     "mysql-server",
     "mysql-workbench",
@@ -382,6 +404,8 @@ export function PostFormatTab({
   const [selectedSkillIds, setSelectedSkillIds] = useState<Set<string>>(new Set());
   const [wantCleanStartup, setWantCleanStartup] = useState(false);
   const [skipAlreadyDone, setSkipAlreadyDone] = useState(true);
+  const [wingetStatus, setWingetStatus] = useState<WingetStatus | null>(null);
+  const [repairingWinget, setRepairingWinget] = useState(false);
 
   // Confirmation modal & execution runner
   const confirmDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -431,6 +455,24 @@ export function PostFormatTab({
   useEffect(() => {
     void loadSystemDiagnostics();
   }, [loadSystemDiagnostics]);
+
+  useEffect(() => {
+    getWingetStatus()
+      .then(setWingetStatus)
+      .catch(() => setWingetStatus(null));
+  }, []);
+
+  const handleRepairWinget = async () => {
+    setRepairingWinget(true);
+    try {
+      const res = await repairWinget();
+      onNotify(res.ok ? "success" : "error", res.message);
+      setWingetStatus(await getWingetStatus().catch(() => null));
+      if (res.ok) await onRefreshInstalled();
+    } finally {
+      setRepairingWinget(false);
+    }
+  };
 
   // Open/close native <dialog> smoothly when pendingConfirm changes
   useEffect(() => {
@@ -749,6 +791,7 @@ export function PostFormatTab({
             label: rec.name,
             detail: rec.reason,
             alreadyDone: already && rec.sourceType !== "url_page",
+            needsWinget: rec.sourceType === "winget",
             run: async () => {
               if (rec.sourceType === "url_page" && rec.url) {
                 await openExternalUrl(rec.url);
@@ -788,6 +831,7 @@ export function PostFormatTab({
             label: app.name,
             detail: app.wingetId ? `winget · ${app.wingetId}` : app.sourceType === "url_page" ? "Site oficial" : app.description,
             alreadyDone: already && app.sourceType !== "url_page",
+            needsWinget: app.sourceType === "winget",
             run: async () => {
               if (app.sourceType === "url_page" && app.directUrl) {
                 await openExternalUrl(app.directUrl);
@@ -1043,6 +1087,25 @@ export function PostFormatTab({
     let needsReboot = false;
     let ranAnyAppOrDriver = false;
 
+    // Preflight do winget: num Windows recém-instalado ele pode ainda não estar registrado.
+    let wingetReady = true;
+    if (actions.some((a) => a.needsWinget && !(skipAlreadyDone && a.alreadyDone))) {
+      let st = await getWingetStatus().catch(() => null);
+      if (!st?.available) {
+        onNotify("info", "winget não encontrado. Tentando registrar o Instalador de Aplicativo...");
+        await repairWinget().catch(() => null);
+        st = await getWingetStatus().catch(() => null);
+      }
+      wingetReady = !!st?.available;
+      setWingetStatus(st);
+      if (!wingetReady) {
+        onNotify(
+          "error",
+          "winget indisponível: os apps via winget serão pulados. Atualize o \"Instalador de Aplicativo\" na Microsoft Store e rode de novo."
+        );
+      }
+    }
+
     for (let i = 0; i < actions.length; i++) {
       const action = actions[i];
       if (cancelRef.current) {
@@ -1062,7 +1125,13 @@ export function PostFormatTab({
       );
 
       try {
-        const res = await action.run();
+        const res =
+          action.needsWinget && !wingetReady && !(skipAlreadyDone && action.alreadyDone)
+            ? {
+                status: "error" as const,
+                detail: "winget indisponível neste Windows. Atualize o Instalador de Aplicativo na Microsoft Store.",
+              }
+            : await action.run();
         if (res.status === "ok") {
           ok++;
           if (action.needsReboot) needsReboot = true;
@@ -1938,6 +2007,25 @@ export function PostFormatTab({
         {/* ───────────── STEP 06: APLICATIVOS & DOWNLOADS ───────────── */}
         {currentStep.id === "apps" && (
           <div className="space-y-4">
+            {wingetStatus && !wingetStatus.available && (
+              <div className="rounded-xl bg-[#0D0D0F] border border-amber-400/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs text-zinc-200">
+                  <TriangleAlert className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>
+                    <strong>winget indisponível</strong> ({wingetStatus.message}). Sem ele os apps marcados como winget não instalam.
+                    Comum logo depois de formatar: rode o Windows Update ou repare abaixo.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleRepairWinget()}
+                  disabled={repairingWinget}
+                  className="btn-mono-primary px-3 py-1.5 rounded-lg text-xs cursor-pointer disabled:opacity-40"
+                >
+                  {repairingWinget ? "Reparando..." : "Reparar winget"}
+                </button>
+              </div>
+            )}
             {/* Quick packs + Install folder */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-[#060608] border border-white/[0.08] p-3">
               <div className="flex flex-wrap items-center gap-1.5">

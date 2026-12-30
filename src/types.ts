@@ -113,6 +113,10 @@ export interface AppItem {
   targetDir?: string | null;
   tags: string[];
   hardwareMatch?: string | null;
+  /** Fonte do winget: "winget" (padrão) ou "msstore" (apps da Microsoft Store). */
+  wingetSource?: "winget" | "msstore" | null;
+  /** Argumentos do instalador repassados via `winget --override`. */
+  wingetOverride?: string | null;
 }
 
 export interface GameModAction {
@@ -167,7 +171,8 @@ export interface CustomFileTask {
   name: string;
   category: "Addons de Apps" | "Dotfiles" | "Ferramentas Portáteis" | "Fontes & Visual" | "Scripts";
   description: string;
-  actionType: "github_zip" | "direct_zip" | "direct_file" | "write_file";
+  /** merge_ini: mescla as chaves no arquivo existente (ex.: .gitconfig) sem apagar o resto. */
+  actionType: "github_zip" | "direct_zip" | "direct_file" | "write_file" | "merge_ini";
   githubRepo?: string | null;
   assetPattern?: string | null;
   url?: string | null;
@@ -924,3 +929,9 @@ export interface VerifiedBatchItemResult {
   message: string;
 }
 
+
+export interface WingetStatus {
+  available: boolean;
+  version?: string | null;
+  message: string;
+}
