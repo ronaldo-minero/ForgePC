@@ -5,6 +5,7 @@ import {
   CheckSquare,
   ClipboardCopy,
   Crosshair,
+  Download,
   ExternalLink,
   FileText,
   Flame,
@@ -32,6 +33,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   applyFivemGraphicsPreset,
   checkPathExists,
+  getFivemCitizensStatus,
   getFivemGraphicsStatus,
   getKsGraphicStatus,
   getValorantDisplayStatus,
@@ -47,9 +49,22 @@ import {
   restoreOriginalSound,
   setupNvidia1568AndFullscreen,
   setupNvidiaCustomResolution,
+  subscribeFivemCitizenProgress,
   switchPrimaryResolution,
 } from "../lib/tauriBridge";
+import {
+  LOW_CITIZEN_CHOICES,
+  ULTRA_CITIZEN_CHOICES,
+  findPackInfo,
+  formatCitizenStageText,
+  formatInstalledCitizenLabel,
+  getApplyPresetButtonLabel,
+} from "../lib/fivemCitizens";
 import type {
+  FivemCitizenOption,
+  FivemCitizenPackId,
+  FivemCitizenProgress,
+  FivemCitizensStatus,
   FivemGraphicsStatus,
   GameGuide,
   GameModAction,
@@ -110,7 +125,7 @@ export function GamesTab({
   onSaveMedalPreset,
 }: GamesTabProps) {
   const [activeGameId, setActiveGameId] = useState<string>(() => {
-    if (sessionStorage.getItem(OPEN_MEDAL_EVENT)) {
+    if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(OPEN_MEDAL_EVENT)) {
       sessionStorage.removeItem(OPEN_MEDAL_EVENT);
       return MEDAL_TAB_ID;
     }
@@ -120,7 +135,7 @@ export function GamesTab({
 
   useEffect(() => {
     const open = () => {
-      sessionStorage.removeItem(OPEN_MEDAL_EVENT);
+      if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(OPEN_MEDAL_EVENT);
       setActiveGameId(MEDAL_TAB_ID);
     };
     window.addEventListener(OPEN_MEDAL_EVENT, open);
@@ -128,15 +143,20 @@ export function GamesTab({
   }, []);
   const [folderExists, setFolderExists] = useState<boolean | null>(null);
   const [fivemSection, setFivemSection] = useState<FivemSection>(() => {
-    const saved = sessionStorage.getItem(FIVEM_SECTION_KEY);
+    const saved =
+      typeof sessionStorage !== "undefined" ? sessionStorage.getItem(FIVEM_SECTION_KEY) : null;
     return FIVEM_SECTIONS.some((s) => s.id === saved) ? (saved as FivemSection) : "graphics";
   });
   const selectFivemSection = (s: FivemSection) => {
     setFivemSection(s);
-    sessionStorage.setItem(FIVEM_SECTION_KEY, s);
+    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(FIVEM_SECTION_KEY, s);
   };
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [fivemStatus, setFivemStatus] = useState<FivemGraphicsStatus | null>(null);
+  const [citizensStatus, setCitizensStatus] = useState<FivemCitizensStatus | null>(null);
+  const [ultraCitizenOption, setUltraCitizenOption] = useState<"ks_v3" | "keep">("ks_v3");
+  const [lowCitizenOption, setLowCitizenOption] = useState<"priv_psiu" | "massinha_catatau" | "keep">("priv_psiu");
+  const [citizenProgress, setCitizenProgress] = useState<FivemCitizenProgress | null>(null);
   const [applyingPreset, setApplyingPreset] = useState<"ultra" | "low" | null>(null);
   const [ksStatus, setKsStatus] = useState<KsGraphicStatus | null>(null);
   const [gtaOverride, setGtaOverride] = useState<string | null>(null);
@@ -189,12 +209,14 @@ export function GamesTab({
 
   const refreshFivemStatus = useCallback(async () => {
     try {
-      const [status, ks] = await Promise.all([
+      const [status, ks, citizens] = await Promise.all([
         getFivemGraphicsStatus(),
         getKsGraphicStatus(gtaOverride, fivemOverride),
+        getFivemCitizensStatus(fivemOverride),
       ]);
       setFivemStatus(status);
       setKsStatus(ks);
+      setCitizensStatus(citizens);
     } catch {
       setFivemStatus(null);
     }
@@ -310,8 +332,12 @@ export function GamesTab({
     const picked = await pickFolder();
     if (picked) {
       setFivemOverride(picked);
-      const ks = await getKsGraphicStatus(gtaOverride, picked);
+      const [ks, citizens] = await Promise.all([
+        getKsGraphicStatus(gtaOverride, picked),
+        getFivemCitizensStatus(picked),
+      ]);
       setKsStatus(ks);
+      setCitizensStatus(citizens);
     }
   };
 
@@ -325,10 +351,16 @@ export function GamesTab({
   }, []);
 
   useEffect(() => {
-    if (isFivemTab) {
-      refreshFivemStatus();
-      refreshValorantDisplay();
-    }
+    if (!isFivemTab) return;
+    refreshFivemStatus();
+    refreshValorantDisplay();
+    let unlisten: (() => void) | undefined;
+    subscribeFivemCitizenProgress((ev) => setCitizenProgress(ev)).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
   }, [isFivemTab, refreshFivemStatus, refreshValorantDisplay]);
 
   useEffect(() => {
@@ -336,13 +368,57 @@ export function GamesTab({
   }, [isValorantTab, refreshValorantDisplay]);
 
   const handleSwitchFivemPreset = async (preset: "ultra" | "low") => {
+    const chosenCitizen: FivemCitizenOption =
+      preset === "ultra" ? ultraCitizenOption : lowCitizenOption;
     setApplyingPreset(preset);
+    setCitizenProgress(null);
     try {
-      const res = await applyFivemGraphicsPreset(preset, detectedGpu ?? null);
+      let effectiveFivem = fivemOverride;
+
+      if (chosenCitizen !== "keep" && citizensStatus && !citizensStatus.fivemFound) {
+        onNotify?.(
+          "info",
+          "Pasta FiveM.app não encontrada automaticamente. Selecione a pasta onde o FiveM está instalado!"
+        );
+        const picked = await pickFolder();
+        if (!picked) {
+          onNotify?.("error", "Seleção cancelada. Selecione a pasta FiveM.app para trocar a Citizen.");
+          return;
+        }
+        effectiveFivem = picked;
+        setFivemOverride(picked);
+      }
+
+      let res = await applyFivemGraphicsPreset(
+        preset,
+        detectedGpu ?? null,
+        chosenCitizen,
+        effectiveFivem
+      );
+
+      if (!res.ok && res.detail === "NEED_FIVEM_FOLDER") {
+        onNotify?.(
+          "info",
+          "Pasta FiveM.app não encontrada. Selecione a pasta onde o FiveM está instalado!"
+        );
+        const picked = await pickFolder();
+        if (picked) {
+          effectiveFivem = picked;
+          setFivemOverride(picked);
+          res = await applyFivemGraphicsPreset(
+            preset,
+            detectedGpu ?? null,
+            chosenCitizen,
+            effectiveFivem
+          );
+        }
+      }
+
       onNotify?.(res.ok ? "success" : "error", res.message);
       await refreshFivemStatus();
     } finally {
       setApplyingPreset(null);
+      setCitizenProgress(null);
     }
   };
 
@@ -716,7 +792,7 @@ export function GamesTab({
             </div>
           )}
 
-          {/* Native FiveM Graphics Switcher (2K ULTRA vs FULL HD LOW + Auto GPU Inject) */}
+          {/* Native FiveM Graphics Switcher (2K ULTRA vs FULL HD LOW + Citizen Selector + Auto GPU Inject) */}
           {isFivemTab && fivemSection === "graphics" && (
             <SpotlightCard className="rounded-xl p-4 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-3.5">
@@ -724,125 +800,354 @@ export function GamesTab({
                   <div className="flex items-center gap-2 flex-wrap">
                     <SlidersHorizontal className="w-4 h-4 text-white shrink-0" />
                     <h3 className="text-[14px] font-semibold tracking-[-0.015em] text-white">
-                      Troca Rápida de Gráfico - FiveM (Embutido no App)
+                      Troca Rápida de Gráfico & Citizen - FiveM
                     </h3>
                     {fivemStatus && (
                       <span className="px-2 py-0.5 rounded text-[10px] font-mono-code uppercase bg-white/[0.07] text-zinc-200 border border-white/[0.12]">
-                        {fivemStatus.exists ? "gta5_settings.xml detectado" : "criará automaticamente"}
+                        {fivemStatus.exists ? "gta5_settings.xml ok" : "criará xml"}
+                      </span>
+                    )}
+                    {citizensStatus && (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono-code bg-white/[0.07] text-zinc-200 border border-white/[0.12]">
+                        Citizen atual: {formatInstalledCitizenLabel(citizensStatus.installedCitizen)}
                       </span>
                     )}
                   </div>
                   <p className="text-[11.5px] text-zinc-400">
-                    Substitui <span className="font-mono-code text-zinc-300">CitizenFX\gta5_settings.xml</span> e já injeta automaticamente{" "}
+                    Substitui <span className="font-mono-code text-zinc-300">CitizenFX\gta5_settings.xml</span> (injetando{" "}
                     <span className="font-mono-code text-zinc-200">
-                      &lt;VideoCardDescription&gt;{detectedGpu || fivemStatus?.currentXmlGpu || "GPU do PC"}&lt;/VideoCardDescription&gt;
+                      {detectedGpu || fivemStatus?.currentXmlGpu || "GPU do PC"}
                     </span>
-                    .
+                    ) e, se selecionado, apaga a pasta <span className="font-mono-code text-zinc-300">FiveM.app\citizen</span> antiga e instala a nova automaticamente via GitHub.
                   </p>
                 </div>
 
-                {fivemStatus && (
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {fivemStatus && (
+                    <button
+                      onClick={() => openFolder(fivemStatus.citizenfxDir, true)}
+                      className="btn-mono-secondary flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer"
+                    >
+                      <FolderOpen className="w-3 h-3 text-zinc-400" />
+                      CitizenFX
+                    </button>
+                  )}
+                  {citizensStatus && (
+                    <button
+                      onClick={() => openFolder(citizensStatus.citizenDir, false)}
+                      className="btn-mono-secondary flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer"
+                    >
+                      <FolderOpen className="w-3 h-3 text-zinc-400" />
+                      Abrir citizen
+                    </button>
+                  )}
                   <button
-                    onClick={() => openFolder(fivemStatus.citizenfxDir, true)}
-                    className="btn-mono-secondary shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+                    onClick={handlePickFivemDir}
+                    title="Alterar pasta FiveM.app se instalado em outro local"
+                    className="btn-mono-secondary flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer"
                   >
-                    <FolderOpen className="w-3.5 h-3.5 text-zinc-400" />
-                    Abrir CitizenFX
+                    <FolderSearch className="w-3 h-3 text-zinc-400" />
+                    Pasta FiveM
                   </button>
-                )}
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {/* 2K ULTRA — MODO BONITO */}
-                <button
-                  onClick={() => handleSwitchFivemPreset("ultra")}
-                  disabled={applyingPreset !== null}
-                  className={`text-left rounded-xl p-4 border transition-all cursor-pointer disabled:opacity-50 flex flex-col justify-between gap-3.5 ${
+                <div
+                  className={`rounded-xl p-4 border transition-all flex flex-col justify-between gap-4 ${
                     fivemStatus?.activePreset === "ultra"
-                      ? "bg-white/[0.09] border-white/55 shadow-[0_0_24px_rgba(255,255,255,0.06)]"
-                      : "bg-[#070708] border-white/[0.09] hover:border-white/30 hover:bg-white/[0.04]"
+                      ? "bg-white/[0.06] border-white/45 shadow-[0_0_24px_rgba(255,255,255,0.05)]"
+                      : "bg-[#070708] border-white/[0.09]"
                   }`}
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono-code uppercase tracking-[0.14em] text-zinc-400">
-                        <Monitor className="w-3.5 h-3.5 text-white" />
-                        MODO BONITO
-                      </span>
-                      {fivemStatus?.activePreset === "ultra" ? (
-                        <span className="px-2 py-0.5 rounded bg-white text-black text-[10px] font-mono-code font-bold inline-flex items-center gap-1">
-                          <Check className="w-3 h-3 stroke-[3]" />
-                          ATIVO
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-mono-code uppercase tracking-[0.14em] text-zinc-400">
+                          <Monitor className="w-3.5 h-3.5 text-white" />
+                          MODO BONITO
                         </span>
-                      ) : (
-                        <span className="text-[10px] font-mono-code text-zinc-500">
-                          {applyingPreset === "ultra" ? "APLICANDO..." : "CLIQUE P/ APLICAR"}
-                        </span>
-                      )}
+                        {fivemStatus?.activePreset === "ultra" && (
+                          <span className="px-2 py-0.5 rounded bg-white text-black text-[10px] font-mono-code font-bold inline-flex items-center gap-1">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                            XML ATIVO
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-base font-semibold tracking-[-0.02em] text-white">
+                        2K ULTRA
+                      </div>
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        SamplingMode 5 (escala 2K), sombras/reflexos Ultra, PostFX 3, Anisotropic 16x e 180Hz.
+                      </p>
                     </div>
-                    <div className="text-base font-semibold tracking-[-0.02em] text-white">
-                      2K ULTRA
+
+                    {/* Seletor de Citizen para Modo Bonito */}
+                    <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+                      <div className="text-[10px] font-mono-code uppercase tracking-[0.12em] text-zinc-500">
+                        Pasta Citizen ao aplicar
+                      </div>
+                      <div className="space-y-1.5" role="radiogroup" aria-label="Citizen para Modo Bonito">
+                        {ULTRA_CITIZEN_CHOICES.map((choice) => {
+                          const selected = ultraCitizenOption === choice.id;
+                          const pack =
+                            choice.id !== "keep"
+                              ? findPackInfo(citizensStatus?.packs, choice.id as FivemCitizenPackId)
+                              : undefined;
+                          const isInstalledNow =
+                            choice.id !== "keep" && citizensStatus?.installedCitizen === choice.id;
+                          return (
+                            <button
+                              key={choice.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              disabled={applyingPreset !== null}
+                              onClick={() => setUltraCitizenOption(choice.id as "ks_v3" | "keep")}
+                              className={`w-full text-left px-3 py-2 rounded-lg border transition-all cursor-pointer disabled:opacity-50 flex items-start gap-2.5 ${
+                                selected
+                                  ? "bg-white/[0.09] border-white/40 text-white"
+                                  : "bg-[#050506] border-white/[0.07] text-zinc-400 hover:border-white/20 hover:text-zinc-200"
+                              }`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`mt-0.5 w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center ${
+                                  selected ? "border-white bg-white" : "border-white/30"
+                                }`}
+                              >
+                                {selected && <span className="w-1.5 h-1.5 rounded-full bg-black" />}
+                              </span>
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="text-xs font-medium text-inherit leading-snug">
+                                    {choice.label}
+                                  </span>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {isInstalledNow && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[9.5px] font-mono-code text-emerald-300">
+                                        ATIVA
+                                      </span>
+                                    )}
+                                    {pack && (
+                                      <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[9.5px] font-mono-code text-zinc-400 tabular-nums">
+                                        {pack.cached ? "CACHE" : `${pack.sizeMb.toFixed(1)} MB`}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="text-[10.5px] text-zinc-500 leading-snug">
+                                  {choice.subtitle}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Qualidade máxima com SamplingMode 5 (escala 2K), sombras/reflexos Ultra, PostFX 3, Anisotropic 16x e 180Hz.
-                    </p>
                   </div>
 
-                  <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between text-[10.5px] font-mono-code text-zinc-500">
-                    <span>Sampling 1.5x · PostFX 3 · VSync OFF</span>
-                    <span className="text-zinc-300">Modo lindo</span>
-                  </div>
-                </button>
+                  <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
+                    {applyingPreset === "ultra" && citizenProgress && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono-code text-zinc-300 tabular-nums">
+                          <span className="truncate">
+                            {formatCitizenStageText(citizenProgress.stage, "Ks Graphic V3")}
+                          </span>
+                          <span className="shrink-0">
+                            {citizenProgress.percent}%
+                            {citizenProgress.stage === "downloading"
+                              ? ` (${citizenProgress.downloadedMb.toFixed(1)}/${citizenProgress.totalMb.toFixed(1)} MB)`
+                              : ""}
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                          <div
+                            className="h-full bg-white transition-all duration-150"
+                            style={{ width: `${Math.max(3, citizenProgress.percent)}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
 
-                {/* FULL HD LOW — MODO BATATA */}
-                <button
-                  onClick={() => handleSwitchFivemPreset("low")}
-                  disabled={applyingPreset !== null}
-                  className={`text-left rounded-xl p-4 border transition-all cursor-pointer disabled:opacity-50 flex flex-col justify-between gap-3.5 ${
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchFivemPreset("ultra")}
+                      disabled={applyingPreset !== null}
+                      className="btn-mono-primary w-full py-2.5 px-3.5 rounded-lg text-xs cursor-pointer disabled:opacity-45 flex items-center justify-center gap-1.5"
+                    >
+                      <Monitor className="w-3.5 h-3.5 shrink-0" />
+                      {getApplyPresetButtonLabel("ultra", ultraCitizenOption, applyingPreset === "ultra")}
+                    </button>
+                  </div>
+                </div>
+
+                {/* FULL HD LOW — MODO BATATA / GRÁFICO FEIO */}
+                <div
+                  className={`rounded-xl p-4 border transition-all flex flex-col justify-between gap-4 ${
                     fivemStatus?.activePreset === "low"
-                      ? "bg-white/[0.09] border-white/55 shadow-[0_0_24px_rgba(255,255,255,0.06)]"
-                      : "bg-[#070708] border-white/[0.09] hover:border-white/30 hover:bg-white/[0.04]"
+                      ? "bg-white/[0.06] border-white/45 shadow-[0_0_24px_rgba(255,255,255,0.05)]"
+                      : "bg-[#070708] border-white/[0.09]"
                   }`}
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono-code uppercase tracking-[0.14em] text-zinc-400">
-                        <Gauge className="w-3.5 h-3.5 text-white" />
-                        MODO BATATA
-                      </span>
-                      {fivemStatus?.activePreset === "low" ? (
-                        <span className="px-2 py-0.5 rounded bg-white text-black text-[10px] font-mono-code font-bold inline-flex items-center gap-1">
-                          <Check className="w-3 h-3 stroke-[3]" />
-                          ATIVO
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-mono-code uppercase tracking-[0.14em] text-zinc-400">
+                          <Gauge className="w-3.5 h-3.5 text-white" />
+                          MODO BATATA · GRÁFICO FEIO
                         </span>
-                      ) : (
-                        <span className="text-[10px] font-mono-code text-zinc-500">
-                          {applyingPreset === "low" ? "APLICANDO..." : "CLIQUE P/ APLICAR"}
-                        </span>
-                      )}
+                        {fivemStatus?.activePreset === "low" && (
+                          <span className="px-2 py-0.5 rounded bg-white text-black text-[10px] font-mono-code font-bold inline-flex items-center gap-1">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                            XML ATIVO
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-base font-semibold tracking-[-0.02em] text-white">
+                        FULL HD LOW
+                      </div>
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        Foco total em FPS estável em 1920×1080: sombras, reflexos, grama, água e PostFX zerados.
+                      </p>
                     </div>
-                    <div className="text-base font-semibold tracking-[-0.02em] text-white">
-                      FULL HD LOW
+
+                    {/* Seletor de Citizen para Modo Batata / Gráfico Feio */}
+                    <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+                      <div className="text-[10px] font-mono-code uppercase tracking-[0.12em] text-zinc-500">
+                        Escolha a Citizen ao aplicar
+                      </div>
+                      <div className="space-y-1.5" role="radiogroup" aria-label="Citizen para Modo Batata">
+                        {LOW_CITIZEN_CHOICES.map((choice) => {
+                          const selected = lowCitizenOption === choice.id;
+                          const pack =
+                            choice.id !== "keep"
+                              ? findPackInfo(citizensStatus?.packs, choice.id as FivemCitizenPackId)
+                              : undefined;
+                          const isInstalledNow =
+                            choice.id !== "keep" && citizensStatus?.installedCitizen === choice.id;
+                          return (
+                            <button
+                              key={choice.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              disabled={applyingPreset !== null}
+                              onClick={() =>
+                                setLowCitizenOption(
+                                  choice.id as "priv_psiu" | "massinha_catatau" | "keep"
+                                )
+                              }
+                              className={`w-full text-left px-3 py-2 rounded-lg border transition-all cursor-pointer disabled:opacity-50 flex items-start gap-2.5 ${
+                                selected
+                                  ? "bg-white/[0.09] border-white/40 text-white"
+                                  : "bg-[#050506] border-white/[0.07] text-zinc-400 hover:border-white/20 hover:text-zinc-200"
+                              }`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`mt-0.5 w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center ${
+                                  selected ? "border-white bg-white" : "border-white/30"
+                                }`}
+                              >
+                                {selected && <span className="w-1.5 h-1.5 rounded-full bg-black" />}
+                              </span>
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="text-xs font-medium text-inherit leading-snug">
+                                    {choice.label}
+                                  </span>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {isInstalledNow && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[9.5px] font-mono-code text-emerald-300">
+                                        ATIVA
+                                      </span>
+                                    )}
+                                    {pack && (
+                                      <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[9.5px] font-mono-code text-zinc-400 tabular-nums">
+                                        {pack.cached ? "CACHE" : `${pack.sizeMb.toFixed(1)} MB`}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="text-[10.5px] text-zinc-500 leading-snug">
+                                  {choice.subtitle}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Foco total em FPS estável em 1920×1080: sombras, reflexos, grama, água e PostFX zerados mantendo texturas limpas.
-                    </p>
                   </div>
 
-                  <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between text-[10.5px] font-mono-code text-zinc-500">
-                    <span>1080p · Shadows/FX 0 · Max FPS</span>
-                    <span className="text-zinc-300">Modo batata</span>
+                  <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
+                    {applyingPreset === "low" && citizenProgress && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono-code text-zinc-300 tabular-nums">
+                          <span className="truncate">
+                            {formatCitizenStageText(
+                              citizenProgress.stage,
+                              lowCitizenOption === "massinha_catatau"
+                                ? "Massinha (catatau)"
+                                : "@priv psiu"
+                            )}
+                          </span>
+                          <span className="shrink-0">
+                            {citizenProgress.percent}%
+                            {citizenProgress.stage === "downloading"
+                              ? ` (${citizenProgress.downloadedMb.toFixed(1)}/${citizenProgress.totalMb.toFixed(1)} MB)`
+                              : ""}
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                          <div
+                            className="h-full bg-white transition-all duration-150"
+                            style={{ width: `${Math.max(3, citizenProgress.percent)}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchFivemPreset("low")}
+                      disabled={applyingPreset !== null}
+                      className="btn-mono-primary w-full py-2.5 px-3.5 rounded-lg text-xs cursor-pointer disabled:opacity-45 flex items-center justify-center gap-1.5"
+                    >
+                      <Gauge className="w-3.5 h-3.5 shrink-0" />
+                      {getApplyPresetButtonLabel("low", lowCitizenOption, applyingPreset === "low")}
+                    </button>
                   </div>
-                </button>
+                </div>
               </div>
 
-              {fivemStatus && (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono-code text-zinc-500 pt-1">
-                  <span className="truncate">Alvo: {fivemStatus.settingsPath}</span>
-                  {fivemStatus.currentXmlGpu && (
-                    <span className="text-zinc-400 shrink-0">
-                      GPU no XML atual: <strong className="text-zinc-200">{fivemStatus.currentXmlGpu}</strong>
-                    </span>
+              {(fivemStatus || citizensStatus) && (
+                <div className="space-y-1 pt-1 text-[10.5px] font-mono-code text-zinc-500">
+                  {fivemStatus && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="truncate">XML: {fivemStatus.settingsPath}</span>
+                      {fivemStatus.currentXmlGpu && (
+                        <span className="text-zinc-400 shrink-0">
+                          GPU no XML atual: <strong className="text-zinc-200">{fivemStatus.currentXmlGpu}</strong>
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {citizensStatus && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="truncate">
+                        Citizen: {citizensStatus.citizenDir}{" "}
+                        {!citizensStatus.fivemFound && (
+                          <span className="text-amber-300">(FiveM não detectado automaticamente)</span>
+                        )}
+                      </span>
+                      <span className="text-zinc-500 shrink-0 flex items-center gap-1">
+                        <Download className="w-3 h-3" />
+                        Download sob demanda do GitHub + cache local
+                      </span>
+                    </div>
                   )}
                 </div>
               )}

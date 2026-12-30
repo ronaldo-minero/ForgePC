@@ -13,7 +13,7 @@ Todos os dados do usuário (perfil, downloads, backups e plugins) ficam armazena
 - **Armazenamento (estilo SpaceSniffer):** scanner paralelo nativo em Rust com mapa visual **Squarified Treemap** aninhado em tempo real, filtros rápidos, maiores arquivos, proteção contra exclusão de pastas críticas do Windows e limpeza segura (Lixeira ou permanente).
 - **Aplicativos Sempre Atualizados:** instalação em lote via `winget`, GitHub Releases e links diretos, com pasta de instalação personalizável e detecção real do que já está instalado.
 - **Jogos & Mods (GTA V / FiveM, VALORANT e Medal.tv):**
-  - **FiveM / GTA V:** presets gráficos (2K Ultra / Full HD Low) com injeção automática da GPU em `gta5_settings.xml`, pacotes gráficos KS (IKSI/IKSM), mod de som com backup/restauração, limpeza de cache, configurador de **ReShade** e editor de keybinds (`user.xml` / `fivem.cfg`).
+  - **FiveM / GTA V:** presets gráficos (2K Ultra / Full HD Low) com injeção automática da GPU em `gta5_settings.xml` e troca automática da pasta `citizen` sob demanda via GitHub Releases (Ks Graphic V3 `iKsC` no Modo Bonito; `@priv psiu` ou `Massinha by catatau` no Modo Batata; ou manter a atual), pacotes gráficos KS (IKSI/IKSM), mod de som com backup/restauração, limpeza de cache, configurador de **ReShade** e editor de keybinds (`user.xml` / `fivem.cfg`).
   - **VALORANT:** criação nativa de resoluções esticadas na NVIDIA (`1568x1080`, `1024`, `1100`) e configuração de Tela Cheia.
   - **Medal.tv:** editor direto do banco SQLite do Medal (atalho e duração do clipe, faixas de áudio, qualidade, pasta de clipes, Discord RPC) com backup automático antes de gravar.
 - **Addons & Dotfiles:** backup e aplicação automatizada de arquivos de configuração (como Vencord, VS Code e Git).

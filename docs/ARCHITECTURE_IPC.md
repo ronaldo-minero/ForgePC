@@ -41,6 +41,7 @@ Windows OS (Win32 FFI / PowerShell CIM / WUA COM / Winget / SQLite / HTTP APIs)
 | `driver-download-progress` | `drivers_bios.rs` | `UpdaterTab.tsx` (barra de progresso) | `DriverDownloadProgress` |
 | `self-update-progress` | `self_updater.rs` | `UpdaterTab.tsx` / `IntroSplash.tsx` | `SelfUpdateProgress` |
 | `plugin-download-progress` | `plugins_manager.rs` | `SettingsTab.tsx` / `GamesTab.tsx` | `PluginDownloadProgress` |
+| `fivem-citizen-progress` | `fivem_citizens.rs` | `GamesTab.tsx` / `SettingsTab.tsx` | `FivemCitizenProgress` |
 
 ---
 
@@ -94,7 +95,8 @@ Todos registrados em `src-tauri/src/lib.rs`:
 
 ### Jogos (FiveM / GTA V, VALORANT & Medal.tv) — `fivem_*.rs` / `medal_config.rs` / `display_nvidia.rs` / `plugins_manager.rs`
 - `get_fivem_plugin_status`, `install_fivem_plugin`, `import_fivem_plugin_file`, `uninstall_fivem_plugin`
-- `get_fivem_graphics_status`, `apply_fivem_graphics_preset`
+- `get_fivem_graphics_status`, `apply_fivem_graphics_preset` (com `citizen_option`: `"ks_v3" | "priv_psiu" | "massinha_catatau" | "keep"`, download sob demanda da release `plugins-fivem-citizens-v1`, verificação SHA-256 e substituição atômica de `FiveM.app\citizen`)
+- `get_fivem_citizens_status`, `download_fivem_citizen_pack`, `remove_fivem_citizen_cache`
 - `get_ks_graphic_status`, `install_ks_iksi`, `remove_ks_iksi`, `install_ks_iksm`, `remove_ks_iksm`, `install_sound_mod`, `restore_original_sound`
 - `get_fivem_cache_status`, `clean_fivem_cache`
 - `get_reshade_status`, `install_reshade`, `remove_reshade`, `save_reshade_config`

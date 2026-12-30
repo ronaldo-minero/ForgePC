@@ -15,6 +15,9 @@ import type {
   DriverDownloadProgress,
   DriverScanStep,
   FivemCacheStatus,
+  FivemCitizenOption,
+  FivemCitizenProgress,
+  FivemCitizensStatus,
   FivemGraphicsStatus,
   FivemKeybindsStatus,
   FivemPluginStatus,
@@ -104,7 +107,7 @@ export async function subscribePluginDownloadProgress(
 }
 
 export async function getAppVersion(): Promise<string> {
-  if (!isTauriEnv()) return "v1.7.1";
+  if (!isTauriEnv()) return "v1.8.0";
   return invoke<string>("get_app_version");
 }
 
@@ -501,16 +504,101 @@ export async function getFivemGraphicsStatus(): Promise<FivemGraphicsStatus> {
   return invoke<FivemGraphicsStatus>("get_fivem_graphics_status");
 }
 
+export async function getFivemCitizensStatus(
+  fivemOverride?: string | null
+): Promise<FivemCitizensStatus> {
+  if (!isTauriEnv()) {
+    return {
+      fivemFound: true,
+      fivemAppDir: "C:\\Users\\ronal\\AppData\\Local\\FiveM\\FiveM.app",
+      citizenDir: "C:\\Users\\ronal\\AppData\\Local\\FiveM\\FiveM.app\\citizen",
+      citizenExists: true,
+      installedCitizen: "ks_v3",
+      citizensCacheDir: "C:\\ForgePC\\ForgePC_Data\\plugins\\citizens",
+      packs: [
+        {
+          id: "ks_v3",
+          name: "Citizen Ks Graphic V3 (iKsC)",
+          shortName: "Ks Graphic V3 (iKsC)",
+          mode: "ultra",
+          description:
+            "Citizen oficial do Ks Graphic V3 (iKsC) com iluminação, clima e texturas para o Modo Bonito.",
+          assetName: "citizen_ks_v3.zip",
+          sizeMb: 5.67,
+          cached: true,
+          cachedSizeMb: 5.67,
+        },
+        {
+          id: "priv_psiu",
+          name: "Citizen @priv psiu (@silvathek1ng)",
+          shortName: "@priv psiu",
+          mode: "low",
+          description:
+            "Citizen leve otimizada para desempenho no FiveM (@priv psiu / @silvathek1ng).",
+          assetName: "citizen_priv_psiu.zip",
+          sizeMb: 39.66,
+          cached: false,
+          cachedSizeMb: 0,
+        },
+        {
+          id: "massinha_catatau",
+          name: "Citizen Massinha muito leve (by catatau)",
+          shortName: "Massinha (catatau)",
+          mode: "low",
+          description:
+            "Citizen Massinha super leve (by catatau) focada em FPS máximo no Modo Batata.",
+          assetName: "citizen_massinha_catatau.zip",
+          sizeMb: 184.8,
+          cached: false,
+          cachedSizeMb: 0,
+        },
+      ],
+    };
+  }
+  return invoke<FivemCitizensStatus>("get_fivem_citizens_status", {
+    fivemOverride: fivemOverride ?? null,
+  });
+}
+
+export async function downloadFivemCitizenPack(citizenId: string): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: `[Preview] Citizen '${citizenId}' baixada no cache.` };
+  }
+  return invoke<TaskResult>("download_fivem_citizen_pack", { citizenId });
+}
+
+export async function removeFivemCitizenCache(citizenId: string): Promise<TaskResult> {
+  if (!isTauriEnv()) {
+    return { ok: true, message: `[Preview] Cache da Citizen '${citizenId}' removido.` };
+  }
+  return invoke<TaskResult>("remove_fivem_citizen_cache", { citizenId });
+}
+
+export async function subscribeFivemCitizenProgress(
+  handler: (ev: FivemCitizenProgress) => void
+): Promise<UnlistenFn> {
+  if (!isTauriEnv()) return () => {};
+  return listen<FivemCitizenProgress>("fivem-citizen-progress", (e) => handler(e.payload));
+}
+
 export async function applyFivemGraphicsPreset(
   preset: "ultra" | "low",
-  gpuName?: string | null
+  gpuName?: string | null,
+  citizenOption?: FivemCitizenOption | null,
+  fivemOverride?: string | null
 ): Promise<TaskResult> {
   if (!isTauriEnv()) {
-    return { ok: true, message: `[Preview] FiveM preset '${preset}' aplicado.` };
+    const cLabel =
+      !citizenOption || citizenOption === "keep"
+        ? "Citizen atual mantida"
+        : `Citizen '${citizenOption}' substituída`;
+    return { ok: true, message: `[Preview] FiveM preset '${preset}' aplicado (${cLabel}).` };
   }
   return invoke<TaskResult>("apply_fivem_graphics_preset", {
     preset,
     gpuName: gpuName ?? null,
+    citizenOption: citizenOption ?? null,
+    fivemOverride: fivemOverride ?? null,
   });
 }
 

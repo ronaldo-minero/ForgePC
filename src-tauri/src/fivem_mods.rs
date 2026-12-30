@@ -81,7 +81,11 @@ const IKSM_FILES: &[&str] = &[
 
 pub(crate) fn normalize_fivem_app_dir(path: PathBuf) -> PathBuf {
     let lower = path.to_string_lossy().to_lowercase();
-    if lower.ends_with("\\plugins") || lower.ends_with("\\mods") || lower.ends_with("\\data") {
+    if lower.ends_with("\\plugins")
+        || lower.ends_with("\\mods")
+        || lower.ends_with("\\data")
+        || lower.ends_with("\\citizen")
+    {
         if let Some(p) = path.parent() {
             return p.to_path_buf();
         }

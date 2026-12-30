@@ -1,6 +1,6 @@
 # Mapa Completo de Pastas e Arquivos
 
-Este documento descreve **o que é cada pasta e cada arquivo** no repositório do **ForgePC** (`v1.7.1`) para localização instantânea durante manutenção ou novas features.
+Este documento descreve **o que é cada pasta e cada arquivo** no repositório do **ForgePC** (`v1.8.0`) para localização instantânea durante manutenção ou novas features.
 
 ---
 
@@ -44,6 +44,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `src/lib/tauriBridge.ts` | **Camada única de comunicação com o Rust.** Encapsula todos os `invoke(...)`, `listen(...)` e diálogos nativos (`openDialog`, `openUrl`), com mocks completos de preview quando rodando fora do Tauri (browser dev e testes). |
 | `src/lib/perfMonitorContext.tsx` | Contexto React (`PerfMonitorProvider` / `usePerfMonitor`) que assina o stream `perf-snapshot`, mantém buffer circular de histórico (30s / 60s / 180s), pausa/retoma e sincroniza gráficos ao vivo entre abas. |
 | `src/lib/batteryAlerts.ts` | Regras de notificação de bateria dos periféricos (mouse/headset/controle): normalização de configuração, gatilhos de bateria baixa e 100%, e histerese anti-spam (+5%). |
+| `src/lib/fivemCitizens.ts` | Catálogo de escolhas de Citizen do FiveM para Modo Bonito (`ks_v3` / manter) e Modo Batata (`priv_psiu` / `massinha_catatau` / manter) e formatadores de status/progresso. |
 | `src/lib/introSounds.ts` | Sintetizador Web Audio sem arquivos externos para os efeitos sonoros da abertura `IntroSplash` (tensão grave, impacto da forja, acorde e brilhos agudos). |
 | `src/lib/treemap.ts` | Motor de layout **Squarified Treemap Aninhado** (algoritmo Bruls-Huizing-van Wijk) usado na aba Armazenamento, além de formatadores (`formatBytes`, `formatCompactCount`, `formatTimestamp`) e paletas visuais (`classic`, `category`, `mono`). |
 
@@ -123,6 +124,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | `startup_manager.rs` | Lista e ativa/desativa programas na inicialização do Windows (Registro HKCU/HKLM `Run` e `StartupApproved`). |
 | `start_menu.rs` | Registra atalho do ForgePC no Menu Iniciar para aparecer na busca do Windows e obtém o primeiro nome do usuário logado. |
 | `win_notify.rs` | Notificações nativas do Windows (WinRT Toast): registra o AUMID `com.forgepc.hub` no registro do usuário com o ícone do ForgePC e dispara toasts via PowerShell oculto (`CREATE_NO_WINDOW`). |
+| `fivem_citizens.rs` | Gerenciador das Citizens do FiveM (Ks Graphic V3 `iKsC`, `@priv psiu`, `Massinha by catatau`): download sob demanda da release `plugins-fivem-citizens-v1`, verificação SHA-256, cache em `ForgePC_Data/plugins/citizens/`, detecção da Citizen ativa e substituição atômica de `FiveM.app/citizen`. |
 | `fivem_mods.rs` | Instalação/remoção dos pacotes gráficos KS (IKSI/IKSM) e mod de som no FiveM/GTA V com backup/restauração automática do áudio original. |
 | `fivem_reshade.rs` | Status, instalação, remoção, configuração de teclas/preset do ReShade no FiveM e limpeza de cache do FiveM. |
 | `medal_config.rs` | Configurador do Medal.tv: localiza `medal-<userId>.db`, converte as chaves JSONB em `MedalConfig`, grava apenas chaves alteradas com o Medal fechado, faz backup via SQLite Backup API e restaura. Possui testes em banco em memória (`cargo test --lib medal_config`). |
@@ -136,6 +138,7 @@ Este documento descreve **o que é cada pasta e cada arquivo** no repositório d
 | :--- | :--- |
 | `scripts/pack-exe.ps1` | Copia `src-tauri/target/release/forgepc.exe` para `ForgePC.exe` na raiz (modo leve ~7,25 MB por padrão) ou anexa `ks_graphic_v3.zip` com trailer binário `FGPCZIP1` (`-IncludeEmbeddedFivem`) e gera `latest.json` (manifesto do auto-updater com versão, URL, SHA-256, tamanho e notas). |
 | `scripts/run-frontend-tests.mjs` | Runner leve em Node.js (`npm test`) que transpilando TypeScript/TSX via `typescript` executa a suíte `tests/` com `node:test`. |
+| `tests/fivemCitizens.test.ts` | Testes automatizados das opções de Citizen (Bonito/Feio/Manter), formatadores, ponte preview e renderização SSR do card FiveM em `GamesTab`. |
 | `tests/verifiedOptimizations.test.ts` | Testes automatizados (8 casos) verificando registro/seleção da aba `Ajustes Verificados`, invariantes do catálogo (12 Windows + 4 `.ini`/`.conf` com URLs HTTPS e sem `VisualFXSetting=2`), busca tolerante a acentos, validação segura de caminhos `.ini`, ciclo completo aplicar/reverter/restaurar backup em preview e renderização SSR da aba e barra lateral. |
 
 ---
@@ -150,5 +153,6 @@ Criada automaticamente ao lado de `ForgePC.exe` (ou em `%APPDATA%\ForgePC` se a 
 | `ForgePC_Data/downloads/` | Instaladores baixados temporariamente (apps diretos, driver NVIDIA WHQL, etc.). |
 | `ForgePC_Data/backups/` | Backups automáticos (áudio original GTA V, keybinds `user.xml`, `medal/` com backup original e da última aplicação, etc.). |
 | `ForgePC_Data/plugins/fivem_pack.zip` | Plugin opcional do pacote FiveM baixado sob demanda. |
+| `ForgePC_Data/plugins/citizens/` | Cache local portátil dos pacotes `.zip` de Citizens do FiveM baixados sob demanda do GitHub Releases. |
 
 > **Nota sobre backups de `.ini`/`.conf`:** ao editar um arquivo de jogo na aba **Ajustes Verificados**, o módulo `verified_optimizations.rs` cria automaticamente um backup único `<arquivo>.forgepc.bak` na mesma pasta do arquivo alvo (com rollback automático em caso de erro de escrita) para permitir restauração fiel em 1 clique.

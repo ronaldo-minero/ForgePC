@@ -1,6 +1,6 @@
 # ForgePC — Documentação de Contexto do Projeto
 
-> **Guia de referência rápida** para entender a arquitetura, localizar qualquer arquivo/módulo e evoluir o **ForgePC** com segurança em sessões futuras (atualizado para `v1.7.1`).
+> **Guia de referência rápida** para entender a arquitetura, localizar qualquer arquivo/módulo e evoluir o **ForgePC** com segurança em sessões futuras (atualizado para `v1.8.0`).
 
 ## O que é o ForgePC?
 

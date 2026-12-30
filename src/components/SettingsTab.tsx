@@ -26,16 +26,22 @@ import {
   type PeripheralKind,
 } from "../lib/batteryAlerts";
 import {
+  downloadFivemCitizenPack,
+  getFivemCitizensStatus,
   getFivemPluginStatus,
   importFivemPluginDialog,
   installFivemPlugin,
   openFolder,
+  removeFivemCitizenCache,
   sendWindowsNotification,
+  subscribeFivemCitizenProgress,
   subscribePluginDownloadProgress,
   uninstallFivemPlugin,
 } from "../lib/tauriBridge";
 import type {
   BatteryAlertSettings,
+  FivemCitizenProgress,
+  FivemCitizensStatus,
   FivemPluginStatus,
   PeripheralBatteries,
   PluginDownloadProgress,
@@ -126,9 +132,12 @@ export function SettingsTab({
   appVersion,
 }: SettingsTabProps) {
   const [pluginStatus, setPluginStatus] = useState<FivemPluginStatus | null>(null);
+  const [citizensStatus, setCitizensStatus] = useState<FivemCitizensStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [busyPlugin, setBusyPlugin] = useState<"install" | "import" | "uninstall" | null>(null);
+  const [busyCitizenId, setBusyCitizenId] = useState<string | null>(null);
   const [dlProgress, setDlProgress] = useState<PluginDownloadProgress | null>(null);
+  const [citizenDlProgress, setCitizenDlProgress] = useState<FivemCitizenProgress | null>(null);
   const [testingNotify, setTestingNotify] = useState(false);
 
   const updateBatteryAlerts = (patch: Partial<BatteryAlertSettings>) => {
@@ -159,10 +168,12 @@ export function SettingsTab({
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true);
     try {
-      const st = await getFivemPluginStatus();
+      const [st, cz] = await Promise.all([getFivemPluginStatus(), getFivemCitizensStatus()]);
       setPluginStatus(st);
+      setCitizensStatus(cz);
     } catch {
       setPluginStatus(null);
+      setCitizensStatus(null);
     } finally {
       setLoadingStatus(false);
     }
@@ -170,14 +181,43 @@ export function SettingsTab({
 
   useEffect(() => {
     refreshStatus();
-    let unlisten: (() => void) | undefined;
+    let unlistenPlugin: (() => void) | undefined;
+    let unlistenCitizen: (() => void) | undefined;
     subscribePluginDownloadProgress((ev) => setDlProgress(ev)).then((fn) => {
-      unlisten = fn;
+      unlistenPlugin = fn;
+    });
+    subscribeFivemCitizenProgress((ev) => setCitizenDlProgress(ev)).then((fn) => {
+      unlistenCitizen = fn;
     });
     return () => {
-      if (unlisten) unlisten();
+      if (unlistenPlugin) unlistenPlugin();
+      if (unlistenCitizen) unlistenCitizen();
     };
   }, [refreshStatus]);
+
+  const handleDownloadCitizen = async (citizenId: string) => {
+    setBusyCitizenId(citizenId);
+    setCitizenDlProgress(null);
+    try {
+      const res = await downloadFivemCitizenPack(citizenId);
+      onNotify?.(res.ok ? "success" : "error", res.message);
+      await refreshStatus();
+    } finally {
+      setBusyCitizenId(null);
+      setCitizenDlProgress(null);
+    }
+  };
+
+  const handleRemoveCitizenCache = async (citizenId: string) => {
+    setBusyCitizenId(citizenId);
+    try {
+      const res = await removeFivemCitizenCache(citizenId);
+      onNotify?.(res.ok ? "success" : "error", res.message);
+      await refreshStatus();
+    } finally {
+      setBusyCitizenId(null);
+    }
+  };
 
   const handleInstallPlugin = async () => {
     setBusyPlugin("install");
@@ -619,6 +659,116 @@ export function SettingsTab({
             </span>
           </div>
         </SpotlightCard>
+
+        {/* FiveM Citizens On-Demand Addons */}
+        {citizensStatus && (
+          <SpotlightCard
+            active={citizensStatus.packs.some((p) => p.cached)}
+            className="rounded-xl p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Package className="w-4 h-4 text-white shrink-0" />
+                  <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-white">
+                    Citizens do FiveM (Addon sob demanda)
+                  </h2>
+                  <span className="px-2 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-zinc-300 text-[10px] font-mono-code tabular-nums">
+                    {citizensStatus.packs.filter((p) => p.cached).length}/{citizensStatus.packs.length} EM CACHE
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Baixadas automaticamente do GitHub ao trocar o gráfico do FiveM (Bonito / Feio) e mantidas em cache portátil para trocas instantâneas sem pesar no <span className="font-mono-code text-zinc-300">ForgePC.exe</span>.
+                </p>
+              </div>
+
+              <button
+                onClick={() => openFolder(citizensStatus.citizensCacheDir, true)}
+                className="btn-mono-secondary shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-zinc-400" />
+                Pasta Citizens
+              </button>
+            </div>
+
+            <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-[#0A0A0C]">
+              {citizensStatus.packs.map((pack) => {
+                const isBusyThis = busyCitizenId === pack.id;
+                const progress =
+                  isBusyThis && citizenDlProgress?.citizenId === pack.id
+                    ? citizenDlProgress
+                    : null;
+                return (
+                  <div key={pack.id} className="p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13px] font-medium text-white">{pack.name}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-white/[0.05] text-[9.5px] font-mono-code uppercase text-zinc-400">
+                            {pack.mode === "ultra" ? "Modo Bonito" : "Modo Batata"}
+                          </span>
+                          {pack.cached ? (
+                            <span className="px-1.5 py-0.5 rounded bg-white text-black text-[9.5px] font-mono-code font-bold">
+                              EM CACHE · {pack.cachedSizeMb.toFixed(1)} MB
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-white/[0.04] text-[9.5px] font-mono-code text-zinc-500 tabular-nums">
+                              {pack.sizeMb.toFixed(1)} MB (GitHub)
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-zinc-500">{pack.description}</div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {pack.cached ? (
+                          <button
+                            onClick={() => handleRemoveCitizenCache(pack.id)}
+                            disabled={busyCitizenId !== null || busyPlugin !== null}
+                            className="btn-mono-secondary px-3 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
+                          >
+                            <Trash2 className="w-3 h-3 text-zinc-400" />
+                            {isBusyThis ? "Removendo..." : "Limpar cache"}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => handleDownloadCitizen(pack.id)}
+                            disabled={busyCitizenId !== null || busyPlugin !== null}
+                            className="btn-mono-secondary px-3 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-40 flex items-center gap-1.5"
+                          >
+                            <Download className="w-3 h-3 text-zinc-300" />
+                            {isBusyThis ? "Baixando..." : "Baixar agora"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {progress && (
+                      <div className="space-y-1 pt-1">
+                        <div className="flex items-center justify-between text-[10.5px] font-mono-code text-zinc-400 tabular-nums">
+                          <span>
+                            {progress.stage === "verifying"
+                              ? "Verificando SHA-256..."
+                              : "Baixando do GitHub Releases..."}
+                          </span>
+                          <span>
+                            {progress.percent}% ({progress.downloadedMb.toFixed(1)} / {progress.totalMb.toFixed(1)} MB)
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                          <div
+                            className="h-full bg-white transition-all duration-150"
+                            style={{ width: `${Math.max(3, progress.percent)}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </SpotlightCard>
+        )}
       </section>
 
       {/* Section: Data & About */}

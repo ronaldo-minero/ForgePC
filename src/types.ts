@@ -252,6 +252,39 @@ export interface FivemGraphicsStatus {
   currentXmlGpu?: string | null;
 }
 
+export type FivemCitizenPackId = "ks_v3" | "priv_psiu" | "massinha_catatau";
+export type FivemCitizenOption = "keep" | FivemCitizenPackId;
+
+export interface FivemCitizenPackInfo {
+  id: FivemCitizenPackId | string;
+  name: string;
+  shortName: string;
+  mode: "ultra" | "low" | string;
+  description: string;
+  assetName: string;
+  sizeMb: number;
+  cached: boolean;
+  cachedSizeMb: number;
+}
+
+export interface FivemCitizensStatus {
+  fivemFound: boolean;
+  fivemAppDir: string;
+  citizenDir: string;
+  citizenExists: boolean;
+  installedCitizen: FivemCitizenPackId | "custom" | "missing" | string;
+  citizensCacheDir: string;
+  packs: FivemCitizenPackInfo[];
+}
+
+export interface FivemCitizenProgress {
+  citizenId: string;
+  percent: number;
+  downloadedMb: number;
+  totalMb: number;
+  stage: "downloading" | "verifying" | "replacing" | "done" | string;
+}
+
 export interface ValorantDisplayStatus {
   primaryDevice: string;
   currentWidth: number;

@@ -2,6 +2,7 @@ mod device_watcher;
 mod display_nvidia;
 mod dns_bench;
 mod drivers_bios;
+mod fivem_citizens;
 mod fivem_keybinds;
 mod fivem_mods;
 mod fivem_reshade;
@@ -24,7 +25,8 @@ mod win_notify;
 
 use models::{
     ActiveDnsInfo, AppItem, CustomFileTask, DnsBenchResult, DriverBiosScanReport,
-    FivemCacheStatus, FivemGraphicsStatus, FivemKeybindsStatus, FivemPluginStatus, GameModAction,
+    FivemCacheStatus, FivemCitizensStatus, FivemGraphicsStatus, FivemKeybindsStatus,
+    FivemPluginStatus, GameModAction,
     HardwareInfo, HeavyProcess, KeybindEntry, KsGraphicStatus, LivePerfSnapshot, MedalConfig,
     MedalStatus, MonitorDisplayInfo, PeripheralBatteries, PortablePaths, QuickModeResult,
     RamCleanResult, ReShadeConfig, ReShadeStatus, SelfUpdateInfo, StartupItem, StorageDeleteResult,
@@ -293,20 +295,36 @@ fn get_fivem_graphics_status() -> FivemGraphicsStatus {
 }
 
 #[tauri::command]
+fn get_fivem_citizens_status(fivem_override: Option<String>) -> FivemCitizensStatus {
+    fivem_citizens::get_fivem_citizens_status(fivem_override.as_deref())
+}
+
+#[tauri::command]
+async fn download_fivem_citizen_pack(app: AppHandle, citizen_id: String) -> TaskResult {
+    fivem_citizens::download_fivem_citizen_pack(&app, &citizen_id).await
+}
+
+#[tauri::command]
+fn remove_fivem_citizen_cache(app: AppHandle, citizen_id: String) -> TaskResult {
+    fivem_citizens::remove_fivem_citizen_cache(&app, &citizen_id)
+}
+
+#[tauri::command]
 async fn apply_fivem_graphics_preset(
     app: AppHandle,
     preset: String,
     gpu_name: Option<String>,
+    citizen_option: Option<String>,
+    fivem_override: Option<String>,
 ) -> TaskResult {
-    tokio::task::spawn_blocking(move || {
-        system_ops::apply_fivem_graphics_preset(&app, &preset, gpu_name.as_deref())
-    })
+    fivem_citizens::apply_graphics_and_citizen(
+        &app,
+        &preset,
+        gpu_name.as_deref(),
+        citizen_option.as_deref(),
+        fivem_override.as_deref(),
+    )
     .await
-    .unwrap_or_else(|e| TaskResult {
-        ok: false,
-        message: e.to_string(),
-        detail: None,
-    })
 }
 
 #[tauri::command]
@@ -1064,6 +1082,9 @@ pub fn run() {
             run_tweak,
             preview_github_latest,
             get_fivem_graphics_status,
+            get_fivem_citizens_status,
+            download_fivem_citizen_pack,
+            remove_fivem_citizen_cache,
             apply_fivem_graphics_preset,
             get_valorant_display_status,
             setup_nvidia_1568_and_fullscreen,

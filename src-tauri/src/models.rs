@@ -328,6 +328,42 @@ pub struct FivemGraphicsStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct FivemCitizenPackInfo {
+    pub id: String,          // "ks_v3" | "priv_psiu" | "massinha_catatau"
+    pub name: String,
+    pub short_name: String,
+    pub mode: String,        // "ultra" | "low"
+    pub description: String,
+    pub asset_name: String,
+    pub size_mb: f64,
+    pub cached: bool,
+    pub cached_size_mb: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FivemCitizensStatus {
+    pub fivem_found: bool,
+    pub fivem_app_dir: String,
+    pub citizen_dir: String,
+    pub citizen_exists: bool,
+    pub installed_citizen: String, // "ks_v3" | "priv_psiu" | "massinha_catatau" | "custom" | "missing"
+    pub citizens_cache_dir: String,
+    pub packs: Vec<FivemCitizenPackInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FivemCitizenProgress {
+    pub citizen_id: String,
+    pub percent: u8,
+    pub downloaded_mb: f64,
+    pub total_mb: f64,
+    pub stage: String, // "downloading" | "verifying" | "replacing" | "done"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ValorantDisplayStatus {
     pub primary_device: String,
     pub current_width: u32,
