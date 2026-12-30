@@ -17,7 +17,7 @@ npm test
 cargo test --manifest-path "src-tauri/Cargo.toml" --lib
 ```
 
-> Os testes automatizados cobrem a camada React/TS (`tests/verifiedOptimizations.test.ts` via `node:test`) e a camada Rust (`verified_optimizations`, `medal_config`, `mouse_battery`, `win_notify`, `tweaks` e `perf_monitor`).
+> Os testes automatizados cobrem a camada React/TS (`tests/fivemCitizens.test.ts` e `tests/verifiedOptimizations.test.ts` via `node:test`) e a camada Rust (`fivem_citizens`, `quick_cleanup`, `verified_optimizations`, `medal_config`, `mouse_battery`, `win_notify`, `tweaks` e `perf_monitor`).
 
 ---
 
@@ -29,12 +29,17 @@ cargo test --manifest-path "src-tauri/Cargo.toml" --lib
 # 1. Compila frontend (tsc + vite build) e binário release Rust otimizado (LTO)
 npm run tauri -- build
 
-# 2. Copia o binário leve (~7,25 MB) para ForgePC.exe e gera latest.json na raiz
+# 2. Copia o binário leve (~7,36 MB) para ForgePC.exe e gera latest.json na raiz
 powershell -ExecutionPolicy Bypass -File ".\scripts\pack-exe.ps1" -Notes "Resumo curto da versão"
 ```
 
-### Modo Leve vs Modo Monolítico
-- **Padrão (Recomendado — ~7,25 MB):** `pack-exe.ps1` gera o executável leve (inclui SQLite embutido `rusqlite` para o configurador do Medal.tv). O pacote grande do FiveM (`~421 MB`) é baixado sob demanda pelo usuário na aba **Configurações** (ou **Jogos & Mods**) a partir da release `plugins-fivem-v1`.
+### Modo Leve, Plugins Sob Demanda vs Modo Monolítico
+- **Padrão (Recomendado — ~7,36 MB):** `pack-exe.ps1` gera o executável leve (inclui SQLite embutido `rusqlite` para o configurador do Medal.tv). Os pacotes grandes do FiveM ficam hospedados em GitHub Releases separadas (publicadas com `--latest=false` para nunca sobrescrever `releases/latest` do auto-updater) e são baixados sob demanda pelo usuário:
+  - **`plugins-fivem-v1`:** `ks_graphic_v3.zip` (~421 MB) — Mods KS (`iKsI`/`iKsM`), Mod de Som Paintball e ReShade (`iKsR`), salvos em `ForgePC_Data/plugins/fivem_pack.zip`.
+  - **`plugins-fivem-citizens-v1`:** pacotes individuais de Citizen baixados sob demanda com validação SHA-256 e salvos em `ForgePC_Data/plugins/citizens/`:
+    - `citizen_ks_v3.zip` (5,67 MB — Ks Graphic V3 `iKsC`, Modo Bonito)
+    - `citizen_priv_psiu.zip` (39,66 MB — `@priv psiu` / `@silvathek1ng`, Modo Batata)
+    - `citizen_massinha_catatau.zip` (184,80 MB — Citizen Massinha muito leve by catatau, Modo Batata)
 - **Monolítico (Opcional — ~428 MB):** `powershell -ExecutionPolicy Bypass -File ".\scripts\pack-exe.ps1" -IncludeEmbeddedFivem` anexa `src-tauri/assets/fivem/ks_graphic_v3.zip` ao final do PE com assinatura `FGPCZIP1`.
 
 ---
@@ -55,7 +60,7 @@ Atualização **automática e obrigatória na abertura** (`src-tauri/src/self_up
 
 ---
 
-## 4. Checklist para Publicar uma Nova Versão (ex.: `v1.5.0`)
+## 4. Checklist para Publicar uma Nova Versão (ex.: `v1.8.0`)
 
 Conforme definido em [`AGENTS.md`](../AGENTS.md):
 

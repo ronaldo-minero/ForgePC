@@ -55,7 +55,7 @@ Todos registrados em `src-tauri/src/lib.rs`:
 - `get_hardware_info`, `get_peripheral_batteries`
 - `relaunch_as_admin`, `open_folder`, `check_path_exists`
 
-### Armazenamento (SpaceSniffer) — `storage_scanner.rs`
+### Armazenamento (SpaceSniffer & Limpeza Rápida) — `storage_scanner.rs` / `quick_cleanup.rs`
 - `list_storage_drives` — lista volumes com capacidade real via Win32 `kernel32`
 - `scan_storage_disk(root_path, force_rescan)` — varredura paralela + cache em memória (`SCANS_CACHE`)
 - `cancel_storage_scan` — cancela varredura ativa via `AtomicBool`
@@ -63,6 +63,8 @@ Todos registrados em `src-tauri/src/lib.rs`:
 - `delete_storage_items(scan_root, paths, permanent)` — Lixeira (`SHFileOperationW`) ou exclusão direta, com validação `classify_protection` e atualização instantânea da árvore em memória
 - `reveal_storage_in_explorer(path)` — abre `explorer.exe /select,<path>`
 - `empty_storage_recycle_bin(drive_root)` — esvazia Lixeira via `SHEmptyRecycleBinW`
+- `scan_quick_cleanup`, `run_quick_cleanup(ids)` — analisa e limpa caches seguros usando whitelist fixa no backend (`quick_cleanup.rs`)
+- `scan_space_hotspots` — identifica pastas pesadas comuns e áreas de sistema com atalho para mapear no treemap
 
 ### Drivers, BIOS & Atualizador — `drivers_bios.rs` / `self_updater.rs` / `system_ops.rs`
 - `scan_drivers_and_bios` — lê BIOS/UEFI/Secure Boot/TPM + consulta em paralelo WUA COM (`Type='Driver'`), API oficial NVIDIA WHQL e API oficial ASUS BIOS

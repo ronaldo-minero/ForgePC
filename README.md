@@ -1,6 +1,6 @@
 # ForgePC
 
-Hub portátil pós-formatação, manutenção e otimização para Windows em um único executável leve (~7,25 MB), construído com **Tauri v2 + Rust + React 19 + TypeScript + Tailwind CSS v4**.
+Hub portátil pós-formatação, manutenção e otimização para Windows em um único executável leve (~7,36 MB), construído com **Tauri v2 + Rust + React 19 + TypeScript + Tailwind CSS v4**.
 
 Todos os dados do usuário (perfil, downloads, backups e plugins) ficam armazenados de forma portátil em `ForgePC_Data/` ao lado de `ForgePC.exe`, com **auto-atualização automática via GitHub Releases**.
 
@@ -10,7 +10,7 @@ Todos os dados do usuário (perfil, downloads, backups e plugins) ficam armazena
 
 - **Hardware & Início:** diagnóstico completo de CPU, GPU (+ VRAM real de 64 bits), placa-mãe, RAM, discos e periféricos USB/wireless (com nível de bateria na barra de título e notificações nativas do Windows), gráficos de telemetria ao vivo, recomendações automáticas de drivers e presets rápidos.
 - **Pós-Formatação (Assistente em 7 etapas):** fluxo guiado para PC recém-formatado cobrindo tema/visual, taxa de atualização máxima dos monitores (Hz), tweaks essenciais, drivers, instalação de apps e configurações iniciais.
-- **Armazenamento (estilo SpaceSniffer):** scanner paralelo nativo em Rust com mapa visual **Squarified Treemap** aninhado em tempo real, filtros rápidos, maiores arquivos, proteção contra exclusão de pastas críticas do Windows e limpeza segura (Lixeira ou permanente).
+- **Armazenamento (estilo SpaceSniffer & Limpeza Rápida):** scanner paralelo nativo em Rust com mapa visual **Squarified Treemap** aninhado em tempo real, painel de **Limpeza Rápida** com whitelist segura de caches reconstruíveis e detecção de pastas pesadas (hotspots), filtros rápidos, maiores arquivos, proteção contra exclusão de pastas críticas do Windows e limpeza segura (Lixeira ou permanente).
 - **Aplicativos Sempre Atualizados:** instalação em lote via `winget`, GitHub Releases e links diretos, com pasta de instalação personalizável e detecção real do que já está instalado.
 - **Jogos & Mods (GTA V / FiveM, VALORANT e Medal.tv):**
   - **FiveM / GTA V:** presets gráficos (2K Ultra / Full HD Low) com injeção automática da GPU em `gta5_settings.xml` e troca automática da pasta `citizen` sob demanda via GitHub Releases (Ks Graphic V3 `iKsC` no Modo Bonito; `@priv psiu` ou `Massinha by catatau` no Modo Batata; ou manter a atual), pacotes gráficos KS (IKSI/IKSM), mod de som com backup/restauração, limpeza de cache, configurador de **ReShade** e editor de keybinds (`user.xml` / `fivem.cfg`).
@@ -24,7 +24,7 @@ Todos os dados do usuário (perfil, downloads, backups e plugins) ficam armazena
   - **4 configurações seguras de jogos/engines** (`Engine.ini` PSO/loading assíncrono, `Engine.ini` pool de streaming ajustado à VRAM real, `Input.ini` Raw Mouse Input e `dxvk.conf` com fila mínima de frames), com descoberta automática de alvos, merge não destrutivo, backup `.forgepc.bak` e reversão em 1 clique.
   - Referências explícitas de fontes técnicas internacionais (Blur Busters, ElevenForum, Microsoft Learn, `valleyofdoom/PC-Tuning`, `djdallmann/GamingPCSetup`, `BoringBoredom/PC-Optimization-Hub`, `r/OptimizedGaming`, Epic Games Docs, PCGamingWiki e `doitsujin/dxvk`) e lista transparente de mitos/placebos descartados.
 - **Drivers & Updates:** auto-atualizador do ForgePC (com verificação SHA-256 e rollback), verificador de BIOS/UEFI (Windows Update Firmware Capsule + API oficial ASUS), drivers oficiais (NVIDIA WHQL + Windows Update Agent) e atualizador `winget`.
-- **Configurações:** alertas nativos de bateria para periféricos sem fio, reordenação personalizada das abas na barra lateral, gerenciamento do plugin sob demanda do FiveM (`fivem_pack.zip`) e atalhos para as pastas portáteis.
+- **Configurações:** alertas nativos de bateria para periféricos sem fio, reordenação personalizada das abas na barra lateral, gerenciamento do plugin sob demanda do FiveM (`fivem_pack.zip`) e do cache das Citizens (`ForgePC_Data/plugins/citizens/`), e atalhos para as pastas portáteis.
 
 ---
 
@@ -52,7 +52,7 @@ npm run tauri -- build
 powershell -ExecutionPolicy Bypass -File ".\scripts\pack-exe.ps1" -Notes "Resumo da versão"
 ```
 
-O script gera `ForgePC.exe` (modo leve ~7,25 MB por padrão) e o manifesto `latest.json` para publicação em **GitHub Releases**. O pacote grande do FiveM (`ks_graphic_v3.zip`, ~421 MB) é baixado sob demanda pelo usuário como plugin (ou opcionalmente embutido com `-IncludeEmbeddedFivem`).
+O script gera `ForgePC.exe` (modo leve ~7,36 MB por padrão) e o manifesto `latest.json` para publicação em **GitHub Releases**. Os pacotes grandes do FiveM (`plugins-fivem-v1` com `ks_graphic_v3.zip` ~421 MB e `plugins-fivem-citizens-v1` com as 3 Citizens individuais) são baixados sob demanda pelo usuário (ou opcionalmente com o pacote KS embutido usando `-IncludeEmbeddedFivem`).
 
 ---
 
